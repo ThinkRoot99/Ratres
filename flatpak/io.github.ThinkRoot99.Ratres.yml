@@ -1,0 +1,47 @@
+# Ratres ca Flatpak.
+#
+# Construire și instalare locală (din dosarul flatpak/):
+#   flatpak-builder --user --install --force-clean build-dir io.github.ThinkRoot99.Ratres.yml
+# După o schimbare în Cargo.lock: python3 flatpak/genereaza-surse.py > flatpak/cargo-sources.json
+id: io.github.ThinkRoot99.Ratres
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: ratres
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # datele (products.json și pozele); restul fișierelor trec prin portalul de fișiere
+  - --filesystem=~/.ratres:create
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/ratres/cargo
+    CARGO_NET_OFFLINE: 'true'
+    # varianta finală: fără ea, Ratres se consideră varianta de dezvoltare (identitate și date separate)
+    RATRES_PACHET: '1'
+
+modules:
+  - name: ratres
+    buildsystem: simple
+    build-commands:
+      - cargo --offline build --release --locked
+      - install -Dm755 target/release/ratres -t /app/bin
+      - install -Dm644 data/io.github.ThinkRoot99.Ratres.desktop -t /app/share/applications
+      - install -Dm644 data/icons/io.github.ThinkRoot99.Ratres.png /app/share/icons/hicolor/512x512/apps/io.github.ThinkRoot99.Ratres.png
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - target
+          - .git
+          - flatpak/build-dir
+          - flatpak/repo
+          - flatpak/.flatpak-builder
+      - cargo-sources.json

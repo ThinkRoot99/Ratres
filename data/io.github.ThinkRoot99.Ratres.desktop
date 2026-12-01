@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Ratres
+GenericName=Inventory
+GenericName[ro]=Evidență
+Comment=Keep track of what you have and where it is
+Comment[ro]=Evidența lucrurilor tale și locul fiecăruia
+Exec=ratres
+Icon=io.github.ThinkRoot99.Ratres
+Terminal=false
+Categories=Utility;
+Keywords=hardware;boxes;stock;things;
+Keywords[ro]=inventar;hardware;cutii;lucruri;
+StartupNotify=true

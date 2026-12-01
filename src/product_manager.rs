@@ -1,0 +1,420 @@
+use crate::product::Product;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+pub struct ProductManager {
+    products: Vec<Product>,
+    data_file: PathBuf,
+}
+
+impl ProductManager {
+    pub fn new(data_file: PathBuf) -> Self {
+        let mut manager = ProductManager {
+            products: Vec::new(),
+            data_file,
+        };
+        manager.load();
+        manager
+    }
+
+    pub fn products(&self) -> &[Product] {
+        &self.products
+    }
+
+    pub fn find_by_id(&self, id: u64) -> Option<&Product> {
+        self.products.iter().find(|p| p.id == id)
+    }
+
+    pub fn add(&mut self, mut product: Product) {
+        product.id = self.next_id();
+        self.products.push(product);
+        self.save();
+    }
+
+    pub fn update(&mut self, id: u64, mut updated: Product) {
+        if let Some(pos) = self.products.iter().position(|p| p.id == id) {
+            updated.id = id;
+            self.products[pos] = updated;
+            self.save();
+        }
+    }
+
+    pub fn remove(&mut self, id: u64) {
+        let before = self.products.len();
+        self.products.retain(|p| p.id != id);
+        if self.products.len() != before {
+            self.save();
+        }
+    }
+
+    pub fn search(&self, query: &str) -> Vec<Product> {
+        let q = query.to_lowercase();
+        self.products
+            .iter()
+            .filter(|p| {
+                p.produs.to_lowercase().contains(&q)
+                    || p.cutie.to_lowercase().contains(&q)
+                    || p.tag_uri.iter().any(|t| t.to_lowercase().contains(&q))
+            })
+            .cloned()
+            .collect()
+    }
+
+    fn next_id(&self) -> u64 {
+        self.products.iter().map(|p| p.id).max().unwrap_or(0) + 1
+    }
+
+    fn load(&mut self) {
+        if let Some(products) = Self::read_products(&self.data_file) {
+            self.finish_load(products);
+            return;
+        }
+
+        // products.json lipsește sau e corupt (ex: scriere întreruptă de o
+        // cădere de curent) -- încearcă backup-ul înainte să renunțăm la o
+        // listă goală.
+        let backup = Self::backup_path(&self.data_file);
+        if let Some(products) = Self::read_products(&backup) {
+            self.finish_load(products);
+            self.save(); // restaurează imediat products.json din backup
+            return;
+        }
+
+        self.products = Vec::new();
+    }
+
+    fn finish_load(&mut self, mut products: Vec<Product>) {
+        // Atribuie id-uri unice produselor migrate din Java (care nu au id în JSON,
+        // deci pornesc toate cu valoarea implicită 0).
+        let mut next_id = products.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+        let mut changed = false;
+        for p in products.iter_mut() {
+            if p.id == 0 {
+                p.id = next_id;
+                next_id += 1;
+                changed = true;
+            }
+        }
+
+        self.products = products;
+        if changed {
+            self.save();
+        }
+    }
+
+    fn read_products(path: &Path) -> Option<Vec<Product>> {
+        if !path.exists() {
+            return None;
+        }
+        let data = fs::read_to_string(path).ok()?;
+        serde_json::from_str(&data).ok()
+    }
+
+    fn save(&self) {
+        if let Some(parent) = self.data_file.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let json = match serde_json::to_string_pretty(&self.products) {
+            Ok(j) => j,
+            Err(_) => return,
+        };
+
+        // Păstrează ultima versiune bună cunoscută înainte de suprascriere,
+        // ca să existe din ce recupera dacă noua scriere ar fi întreruptă
+        // sau dacă fișierul ar ajunge corupt.
+        if self.data_file.exists() {
+            let _ = fs::copy(&self.data_file, Self::backup_path(&self.data_file));
+        }
+
+        // Scriere atomică: scrie într-un fișier temporar, apoi redenumește
+        // peste cel vechi. Redenumirea e atomică pe același sistem de
+        // fișiere, deci products.json e mereu fie varianta veche completă,
+        // fie cea nouă completă -- niciodată pe jumătate scris.
+        let tmp_path = Self::tmp_path(&self.data_file);
+        if fs::write(&tmp_path, &json).is_ok() {
+            let _ = fs::rename(&tmp_path, &self.data_file);
+        }
+    }
+
+    fn backup_path(data_file: &Path) -> PathBuf {
+        let mut name = data_file.file_name().unwrap_or_default().to_os_string();
+        name.push(".bak");
+        data_file.with_file_name(name)
+    }
+
+    fn tmp_path(data_file: &Path) -> PathBuf {
+        let mut name = data_file.file_name().unwrap_or_default().to_os_string();
+        name.push(".tmp");
+        data_file.with_file_name(name)
+    }
+}
+
+/// Copiază imaginea aleasă în folderul "images" de lângă aplicație, astfel încât
+/// produsele să rămână portabile între calculatoare. Port 1:1 al
+/// ProductApp.copyImageToAppFolder din versiunea Java.
+pub fn copy_image_to_app_folder(source_file: &Path, images_dir: &Path) -> io::Result<String> {
+    fs::create_dir_all(images_dir)?;
+
+    if let Some(parent) = source_file.parent() {
+        if parent.canonicalize().ok() == images_dir.canonicalize().ok() {
+            let name = source_file.file_name().unwrap().to_string_lossy().to_string();
+            return Ok(format!("images/{}", name));
+        }
+    }
+
+    let name = source_file.file_name().unwrap().to_string_lossy().to_string();
+    let (base_name, extension) = match name.rfind('.') {
+        Some(dot) if dot > 0 => (name[..dot].to_string(), name[dot..].to_string()),
+        _ => (name.clone(), String::new()),
+    };
+
+    let mut dest_file = images_dir.join(&name);
+    let mut counter = 1;
+    while dest_file.exists() {
+        dest_file = images_dir.join(format!("{}_{}{}", base_name, counter, extension));
+        counter += 1;
+    }
+
+    fs::copy(source_file, &dest_file)?;
+    Ok(format!("images/{}", dest_file.file_name().unwrap().to_string_lossy()))
+}
+
+/// Șterge fișierul vechi din images/ atunci când imaginea unui produs a fost
+/// înlocuită sau eliminată la editare, dacă nu mai e folosit de alt produs.
+/// Port 1:1 al ProductApp.deleteOrphanedImage din versiunea Java.
+pub fn delete_orphaned_image(
+    products: &[Product],
+    old_image_path: &Option<String>,
+    new_image_path: &Option<String>,
+    base_dir: &Path,
+) {
+    let old_path = match old_image_path {
+        Some(p) if !p.is_empty() => p,
+        _ => return,
+    };
+    if old_image_path == new_image_path {
+        return;
+    }
+    if !old_path.starts_with("images/") {
+        return;
+    }
+    let still_used = products
+        .iter()
+        .any(|p| p.cale_imagine.as_deref() == Some(old_path.as_str()));
+    if !still_used {
+        let _ = fs::remove_file(base_dir.join(old_path));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ratres_test_{}_{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn copy_image_avoids_name_collisions() {
+        let root = temp_dir("copy_collision");
+        let images_dir = root.join("images");
+        let source = root.join("foto.jpg");
+        fs::write(&source, b"fake").unwrap();
+
+        let p1 = copy_image_to_app_folder(&source, &images_dir).unwrap();
+        assert_eq!(p1, "images/foto.jpg");
+        assert!(images_dir.join("foto.jpg").exists());
+
+        let p2 = copy_image_to_app_folder(&source, &images_dir).unwrap();
+        assert_eq!(p2, "images/foto_1.jpg");
+        assert!(images_dir.join("foto_1.jpg").exists());
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn reselecting_already_copied_image_does_not_duplicate() {
+        let root = temp_dir("reselect");
+        let images_dir = root.join("images");
+        fs::create_dir_all(&images_dir).unwrap();
+        let already_there = images_dir.join("x.jpg");
+        fs::write(&already_there, b"fake").unwrap();
+
+        let result = copy_image_to_app_folder(&already_there, &images_dir).unwrap();
+        assert_eq!(result, "images/x.jpg");
+        // nu trebuie sa apara x_1.jpg
+        assert!(!images_dir.join("x_1.jpg").exists());
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn orphaned_image_is_deleted_when_no_longer_used() {
+        let root = temp_dir("orphan_delete");
+        let images_dir = root.join("images");
+        fs::create_dir_all(&images_dir).unwrap();
+        fs::write(images_dir.join("old.jpg"), b"fake").unwrap();
+
+        let products = vec![Product {
+            id: 1,
+            cutie: "C".into(),
+            produs: "P".into(),
+            tag_uri: vec![],
+            cale_imagine: Some("images/new.jpg".to_string()),
+        }];
+
+        delete_orphaned_image(
+            &products,
+            &Some("images/old.jpg".to_string()),
+            &Some("images/new.jpg".to_string()),
+            &root,
+        );
+
+        assert!(!root.join("images/old.jpg").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn image_still_used_by_another_product_is_not_deleted() {
+        let root = temp_dir("orphan_keep");
+        let images_dir = root.join("images");
+        fs::create_dir_all(&images_dir).unwrap();
+        fs::write(images_dir.join("shared.jpg"), b"fake").unwrap();
+
+        let products = vec![Product {
+            id: 2,
+            cutie: "C2".into(),
+            produs: "P2".into(),
+            tag_uri: vec![],
+            cale_imagine: Some("images/shared.jpg".to_string()),
+        }];
+
+        delete_orphaned_image(
+            &products,
+            &Some("images/shared.jpg".to_string()),
+            &None,
+            &root,
+        );
+
+        assert!(root.join("images/shared.jpg").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn add_update_remove_and_search_roundtrip() {
+        let root = temp_dir("crud");
+        let data_file = root.join("products.json");
+        let mut manager = ProductManager::new(data_file.clone());
+
+        manager.add(Product {
+            id: 0,
+            cutie: "Cutia 1".into(),
+            produs: "Seagate HDD".into(),
+            tag_uri: vec!["hdd".into(), "seagate".into()],
+            cale_imagine: None,
+        });
+        assert_eq!(manager.products().len(), 1);
+        let id = manager.products()[0].id;
+        assert!(id > 0);
+
+        let results = manager.search("seagate");
+        assert_eq!(results.len(), 1);
+
+        manager.update(
+            id,
+            Product {
+                id: 0,
+                cutie: "Cutia 2".into(),
+                produs: "Samsung SSD".into(),
+                tag_uri: vec!["ssd".into()],
+                cale_imagine: None,
+            },
+        );
+        assert_eq!(manager.products()[0].produs, "Samsung SSD");
+        assert_eq!(manager.products()[0].id, id, "id-ul trebuie sa ramana stabil dupa update");
+        assert_eq!(manager.search("seagate").len(), 0);
+
+        manager.remove(id);
+        assert_eq!(manager.products().len(), 0);
+
+        // reincarcare de pe disc trebuie sa reflecte starea finala (goala)
+        let reloaded = ProductManager::new(data_file);
+        assert_eq!(reloaded.products().len(), 0);
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn save_leaves_no_leftover_tmp_file_and_creates_backup() {
+        let root = temp_dir("atomic_save");
+        let data_file = root.join("products.json");
+        let mut manager = ProductManager::new(data_file.clone());
+
+        manager.add(Product {
+            id: 0,
+            cutie: "C1".into(),
+            produs: "Primul".into(),
+            tag_uri: vec![],
+            cale_imagine: None,
+        });
+        // La primul add nu exista inca products.json, deci nu se creeaza backup.
+        assert!(!root.join("products.json.bak").exists());
+        assert!(!root.join("products.json.tmp").exists());
+
+        manager.add(Product {
+            id: 0,
+            cutie: "C2".into(),
+            produs: "Al doilea".into(),
+            tag_uri: vec![],
+            cale_imagine: None,
+        });
+        // A doua salvare trebuie sa fi facut backup starii anterioare.
+        assert!(root.join("products.json.bak").exists());
+        assert!(!root.join("products.json.tmp").exists());
+
+        let backup_content = fs::read_to_string(root.join("products.json.bak")).unwrap();
+        let backup_products: Vec<Product> = serde_json::from_str(&backup_content).unwrap();
+        assert_eq!(backup_products.len(), 1, "backup-ul trebuie sa reflecte starea DINAINTE de a doua salvare");
+        assert_eq!(backup_products[0].produs, "Primul");
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn corrupted_data_file_recovers_from_backup() {
+        let root = temp_dir("recover_backup");
+        let data_file = root.join("products.json");
+
+        // Simuleaza o stare buna cunoscuta in backup...
+        let good_products = vec![Product {
+            id: 5,
+            cutie: "C".into(),
+            produs: "Salvat-anterior".into(),
+            tag_uri: vec![],
+            cale_imagine: None,
+        }];
+        fs::write(
+            root.join("products.json.bak"),
+            serde_json::to_string_pretty(&good_products).unwrap(),
+        )
+        .unwrap();
+
+        // ...si un products.json corupt (scriere intrerupta, ex: cadere de curent).
+        fs::write(&data_file, "{ acest json nu e valid").unwrap();
+
+        let manager = ProductManager::new(data_file.clone());
+        assert_eq!(manager.products().len(), 1);
+        assert_eq!(manager.products()[0].produs, "Salvat-anterior");
+
+        // products.json trebuie restaurat automat cu date valide.
+        let restored = fs::read_to_string(&data_file).unwrap();
+        let restored_products: Vec<Product> = serde_json::from_str(&restored).unwrap();
+        assert_eq!(restored_products.len(), 1);
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
