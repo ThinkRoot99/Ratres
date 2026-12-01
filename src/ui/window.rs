@@ -244,6 +244,13 @@ pub fn build(app: &adw::Application) {
         d_notes,
     });
     wire(&ui, &choose_picture, &pic_frame);
+    // Fereastra ține starea în viață cât e deschisă: toate legăturile de mai sus o țin doar slab (Weak),
+    // ca să nu facă un cerc care n-ar mai elibera nimic. Fără rândul ăsta, starea dispare după pornire
+    // și clicurile nu mai au la cine ajunge.
+    let keep = ui.clone();
+    window.connect_destroy(move |_| {
+        let _ = &keep;
+    });
     ui.refresh_sidebar();
     ui.refresh_list();
     window.present();
@@ -980,6 +987,10 @@ fn count_text(n: usize) -> String {
 /// RATRES_CATEGORIE=<nr> alege categoria, RATRES_PNG=<fișier> face o captură a ferestrei și închide.
 #[cfg(debug_assertions)]
 fn probe(ui: &Rc<Ui>) {
+    if std::env::var_os("RATRES_TEST").is_some() {
+        selftest(ui);
+        return;
+    }
     let Ok(png) = std::env::var("RATRES_PNG") else { return };
     if let Ok(n) = std::env::var("RATRES_CATEGORIE").map(|v| v.parse::<usize>().unwrap_or(1)) {
         ui.jump_to_category(n);
@@ -1007,4 +1018,51 @@ fn probe(ui: &Rc<Ui>) {
         }
         w.close();
     });
+}
+
+/// Doar la dezvoltare (RATRES_TEST=1): folosește fereastra ca un om și spune ce s-a întâmplat.
+#[cfg(debug_assertions)]
+fn selftest(ui: &Rc<Ui>) {
+    // doar o legătură slabă, ca la clicurile adevărate: dacă starea s-ar pierde, proba o spune
+    let weak = Rc::downgrade(ui);
+    glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+        let Some(ui) = weak.upgrade() else {
+            eprintln!("TEST EȘUAT: starea ferestrei s-a pierdut după pornire");
+            std::process::exit(1);
+        };
+        let n0 = ui.manager.borrow().products().len();
+        eprintln!("TEST pornire: {n0} lucruri, rânduri în listă: {}", count_rows(&ui.list));
+        // clic pe al doilea rând
+        if let Some(r) = ui.list.row_at_index(1) {
+            r.activate();
+            ui.list.select_row(Some(&r));
+        }
+        eprintln!("TEST rând ales: {:?}, detalii vizibile: {:?}", ui.selected.get(), ui.detail_stack.visible_child_name());
+        ui.d_category.set_text("Componente");
+        let ui2 = ui.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(900), move || {
+            let id = ui2.selected.get();
+            let cat = id.and_then(|i| ui2.manager.borrow().find_by_id(i).map(|p| p.categorie.clone()));
+            let disk = std::fs::read_to_string("products.json").unwrap_or_default().contains("\"categorie\": \"Componente\"");
+            eprintln!("TEST categorie după scriere: {cat:?}, pe disc: {disk}");
+            gio::prelude::ActionGroupExt::activate_action(&ui2.window, "new", None);
+            ui2.d_name.set_text("Lucru de probă");
+            let ui3 = ui2.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(900), move || {
+                let n1 = ui3.manager.borrow().products().len();
+                let disk = std::fs::read_to_string("products.json").unwrap_or_default().contains("Lucru de probă");
+                eprintln!("TEST lucru nou: {n0} -> {n1}, numele pe disc: {disk}, ales: {:?}", ui3.selected.get());
+                ui3.window.close();
+            });
+        });
+    });
+}
+
+#[cfg(debug_assertions)]
+fn count_rows(l: &gtk::ListBox) -> i32 {
+    let mut n = 0;
+    while l.row_at_index(n).is_some() {
+        n += 1;
+    }
+    n
 }
