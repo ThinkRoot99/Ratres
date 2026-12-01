@@ -1,4 +1,4 @@
-use crate::product::Product;
+use crate::product::{fold, Product};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -48,14 +48,24 @@ impl ProductManager {
         }
     }
 
+    /// Pune înapoi un lucru șters (Anulează), cu același id.
+    pub fn restore(&mut self, product: Product) {
+        if self.find_by_id(product.id).is_none() {
+            self.products.push(product);
+            self.products.sort_by_key(|p| p.id);
+            self.save();
+        }
+    }
+
+    /// Caută fără diacritice și fără litere mari, în nume, locație, categorie, subcategorie, etichete și note.
+    /// Mai multe cuvinte: lucrul trebuie să le aibă pe toate („ssd cutia 2”).
     pub fn search(&self, query: &str) -> Vec<Product> {
-        let q = query.to_lowercase();
+        let words: Vec<String> = fold(query).split_whitespace().map(str::to_string).collect();
         self.products
             .iter()
             .filter(|p| {
-                p.produs.to_lowercase().contains(&q)
-                    || p.cutie.to_lowercase().contains(&q)
-                    || p.tag_uri.iter().any(|t| t.to_lowercase().contains(&q))
+                let all = fold(&format!("{} {} {} {} {} {}", p.produs, p.cutie, p.categorie, p.subcategorie, p.tag_uri.join(" "), p.note));
+                words.iter().all(|w| all.contains(w.as_str()))
             })
             .cloned()
             .collect()
@@ -265,6 +275,7 @@ mod tests {
             produs: "P".into(),
             tag_uri: vec![],
             cale_imagine: Some("images/new.jpg".to_string()),
+            ..Default::default()
         }];
 
         delete_orphaned_image(
@@ -291,6 +302,7 @@ mod tests {
             produs: "P2".into(),
             tag_uri: vec![],
             cale_imagine: Some("images/shared.jpg".to_string()),
+            ..Default::default()
         }];
 
         delete_orphaned_image(
@@ -316,6 +328,7 @@ mod tests {
             produs: "Seagate HDD".into(),
             tag_uri: vec!["hdd".into(), "seagate".into()],
             cale_imagine: None,
+            ..Default::default()
         });
         assert_eq!(manager.products().len(), 1);
         let id = manager.products()[0].id;
@@ -332,6 +345,7 @@ mod tests {
                 produs: "Samsung SSD".into(),
                 tag_uri: vec!["ssd".into()],
                 cale_imagine: None,
+                ..Default::default()
             },
         );
         assert_eq!(manager.products()[0].produs, "Samsung SSD");
@@ -360,6 +374,7 @@ mod tests {
             produs: "Primul".into(),
             tag_uri: vec![],
             cale_imagine: None,
+            ..Default::default()
         });
         // La primul add nu exista inca products.json, deci nu se creeaza backup.
         assert!(!root.join("products.json.bak").exists());
@@ -371,6 +386,7 @@ mod tests {
             produs: "Al doilea".into(),
             tag_uri: vec![],
             cale_imagine: None,
+            ..Default::default()
         });
         // A doua salvare trebuie sa fi facut backup starii anterioare.
         assert!(root.join("products.json.bak").exists());
@@ -396,6 +412,7 @@ mod tests {
             produs: "Salvat-anterior".into(),
             tag_uri: vec![],
             cale_imagine: None,
+            ..Default::default()
         }];
         fs::write(
             root.join("products.json.bak"),
@@ -415,6 +432,35 @@ mod tests {
         let restored_products: Vec<Product> = serde_json::from_str(&restored).unwrap();
         assert_eq!(restored_products.len(), 1);
 
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn old_files_still_load_and_new_fields_have_defaults() {
+        let root = temp_dir("compat");
+        let data_file = root.join("products.json");
+        fs::write(&data_file, r#"[{"id": 7, "cutie": "Cutia 02", "produs": "HDD 1TB", "tag_uri": ["hdd"], "cale_imagine": null}]"#).unwrap();
+        let manager = ProductManager::new(data_file.clone());
+        let p = &manager.products()[0];
+        assert_eq!((p.id, p.cantitate, p.categorie.as_str(), p.stare.as_str()), (7, 1, "", ""));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn search_ignores_diacritics_and_needs_every_word() {
+        let root = temp_dir("search_fold");
+        let mut manager = ProductManager::new(root.join("products.json"));
+        manager.add(Product { produs: "Sertăraș cu șuruburi".into(), cutie: "Cutia 2".into(), categorie: "Unelte".into(), cantitate: 1, ..Default::default() });
+        manager.add(Product { produs: "SSD NVMe 512GB".into(), cutie: "Cutia 2".into(), categorie: "Componente".into(), cantitate: 1, ..Default::default() });
+        assert_eq!(manager.search("sertaras").len(), 1);
+        assert_eq!(manager.search("SURUB").len(), 1);
+        assert_eq!(manager.search("ssd cutia").len(), 1);
+        assert_eq!(manager.search("cutia 2").len(), 2);
+        assert_eq!(manager.search("ssd unelte").len(), 0);
+        let gone = manager.products()[0].clone();
+        manager.remove(gone.id);
+        manager.restore(gone.clone());
+        assert_eq!(manager.find_by_id(gone.id), Some(&gone));
         fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -9,6 +9,9 @@ Versions before 1.0 are development versions; 1.0 will be the first public relea
 ### Added
 - **A new icon**: a wooden cabinet with its lower drawer pulled open (the name is "sertar", Romanian for *drawer*, written backwards), plus a symbolic variant.
 
+- **New fields for every item**: category and subcategory, quantity, state (new, used, broken, to repair, to sell) and notes. Older `products.json` files load unchanged; the box becomes the item's location.
+- **Better search**: without diacritics or capital letters ("sertar" finds "Sertăraș"), across name, location, category, tags and notes; several words must all match ("ssd box 2").
+
 ### Changed
 - **New name: Ratres** (from RootStock), with the application id `io.github.ThinkRoot99.Ratres` and a project of its own, with git history from here on.
 - **Data in `~/.ratres`**, the same for every package, instead of next to the program (portable mode) or in the Flatpak's private folder.

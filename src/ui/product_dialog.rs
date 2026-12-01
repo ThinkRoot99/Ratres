@@ -198,6 +198,8 @@ pub fn show_dialog(
                 produs,
                 tag_uri,
                 cale_imagine: cale_imagine.clone(),
+                // câmpurile noi (categorie, cantitate, stare, note) rămân cum erau
+                ..editing.clone().unwrap_or_else(|| Product::new_in("", ""))
             };
 
             let mut mgr = manager.borrow_mut();

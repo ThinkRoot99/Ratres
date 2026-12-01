@@ -1,15 +1,68 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// Un lucru din evidență. Numele câmpurilor din products.json rămân cele vechi (produs, cutie, tag_uri,
+/// cale_imagine), ca fișierele de dinainte să se citească fără nicio schimbare; „cutie” e Locația.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct Product {
-    // 0 = neatribuit încă; ProductManager::load atribuie id-uri unice reale (>0)
-    // la prima încărcare. Existența id-ului evită confuzia index-in-lista-filtrată
-    // vs. index-in-lista-completă întâlnită în versiunea Java la editare/ștergere
-    // după o căutare.
+    // 0 = neatribuit încă; ProductManager::load atribuie id-uri unice reale (>0) la prima încărcare.
     #[serde(default)]
     pub id: u64,
-    pub cutie: String,
+    /// Numele lucrului.
     pub produs: String,
+    /// Locația: cutia, sertarul, raftul în care stă.
+    pub cutie: String,
     pub tag_uri: Vec<String>,
     pub cale_imagine: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub categorie: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subcategorie: String,
+    #[serde(default = "unu", skip_serializing_if = "este_unu")]
+    pub cantitate: u32,
+    /// Starea: "" (nespusă), "nou", "folosit", "defect", "de-reparat", "de-vandut".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stare: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+fn unu() -> u32 {
+    1
+}
+
+fn este_unu(n: &u32) -> bool {
+    *n == 1
+}
+
+/// Stările posibile, în ordinea din meniu: (cheia din fișier, română, engleză).
+pub const STARI: [(&str, &str, &str); 6] = [
+    ("", "Nespusă", "Not set"),
+    ("nou", "Nou", "New"),
+    ("folosit", "Folosit", "Used"),
+    ("defect", "Defect", "Broken"),
+    ("de-reparat", "De reparat", "To repair"),
+    ("de-vandut", "De vândut", "To sell"),
+];
+
+impl Product {
+    pub fn new_in(categorie: &str, subcategorie: &str) -> Product {
+        Product { categorie: categorie.into(), subcategorie: subcategorie.into(), cantitate: 1, ..Default::default() }
+    }
+}
+
+/// Textul fără diacritice și cu litere mici, pentru căutare („sertar” găsește „Sertăraș”).
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(|c| c.to_lowercase())
+        .map(|c| match c {
+            'ă' | 'â' | 'á' | 'à' | 'ä' => 'a',
+            'î' | 'í' | 'ï' => 'i',
+            'ș' | 'ş' => 's',
+            'ț' | 'ţ' => 't',
+            'é' | 'è' | 'ë' => 'e',
+            'ó' | 'ö' => 'o',
+            'ú' | 'ü' => 'u',
+            c => c,
+        })
+        .collect()
 }
