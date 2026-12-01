@@ -2,9 +2,12 @@
 
 All notable changes to Ratres are listed here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Versions before 1.0 are development versions.
+Versions before 1.0 are development versions; 1.0 will be the first public release.
 
 ## [Unreleased]
+
+### Added
+- **A new icon**: a wooden cabinet with its lower drawer pulled open (the name is "sertar", Romanian for *drawer*, written backwards), plus a symbolic variant.
 
 ### Changed
 - **New name: Ratres** (from RootStock), with the application id `io.github.ThinkRoot99.Ratres` and a project of its own, with git history from here on.
@@ -12,8 +15,25 @@ Versions before 1.0 are development versions.
 - **A separate development build**: anything built from source without `RATRES_PACHET=1` has its own id (`io.github.ThinkRoot99.Ratres.Devel`) and its own data folder, so it never touches the real data.
 - **Flatpak recipe** on the GNOME 51 runtime, like the other ThinkOpen apps.
 
-### Added
-- **A new icon**: a wooden cabinet with its lower drawer pulled open (the name is "sertar", Romanian for *drawer*, written backwards), plus a symbolic variant.
-
 ### Removed
 - The portable `dist/` folder and its build script: the packages (Flatpak, then AppImage) replace it.
+
+## [0.0.2] - 2026-07-13 (as RootStock)
+
+### Added
+- **Rewritten in Rust and GTK 4**, under the name RootStock, for a native look that follows the desktop's theme and its light or dark mode.
+- **Items** with a name, a box, tags and a picture; add, edit, delete, and search by name, box or tag.
+- **Stable ids** for every item, so editing or deleting after a search always acts on the right one.
+- **Pictures copied next to the data**, and removed when no item uses them any more.
+- **Safe saving**: a new `products.json` replaces the old one only when it is complete, with a backup used if the file is ever damaged.
+- **Keyboard shortcuts**: Ctrl+N to add, Ctrl+F to search, Enter to edit, Delete to remove, arrows to move through the list.
+- **A Flatpak package**, as an alternative to the portable folder.
+- **Tests** for saving, searching and handling pictures.
+
+### Changed
+- **Data moved to JSON** from the Java version's file; all 93 items were brought over and checked.
+
+## [0.0.1] - 2025-04-18 (as ProductApp)
+
+### Added
+- **The first version**, in Java Swing, under the name ProductApp: a list of IT products and the boxes they are kept in.
