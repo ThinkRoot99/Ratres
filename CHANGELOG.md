@@ -7,6 +7,12 @@ Versions before 1.0 are development versions; 1.0 will be the first public relea
 ## [Unreleased]
 
 ### Added
+- **A new window** (libadwaita, following the system's light or dark style): categories and locations on the left, each with its count; the items in the middle, with a small picture, location, category, quantity and state; the selected item's details on the right, edited in place and saved by themselves, without a Save button.
+- **Pictures** chosen with a button or dropped onto the picture area.
+- **Undo after deleting**: a message with Undo (Ctrl+Z) appears after every deletion.
+- **Keyboard first**: Ctrl+N new item, Ctrl+F search, Enter for the first result, F2 to edit, Esc back to the list, Delete, Ctrl+Z, Ctrl+1…9 for the categories, F10 for the menu and Ctrl+? for all the shortcuts, in a searchable window.
+- **Romanian and English**, following the system's language.
+- **About Ratres**, with the website (ratres.thinkopen.ro) and the support address (ratres@thinkopen.ro).
 - **A new icon**: a wooden cabinet with its lower drawer pulled open (the name is "sertar", Romanian for *drawer*, written backwards), plus a symbolic variant.
 
 - **New fields for every item**: category and subcategory, quantity, state (new, used, broken, to repair, to sell) and notes. Older `products.json` files load unchanged; the box becomes the item's location.
@@ -20,6 +26,7 @@ Versions before 1.0 are development versions; 1.0 will be the first public relea
 
 ### Removed
 - The portable `dist/` folder and its build script: the packages (Flatpak, then AppImage) replace it.
+- The old window, with its toolbar and the separate Add/Edit dialog.
 
 ## [0.0.2] - 2026-07-13 (as RootStock)
 

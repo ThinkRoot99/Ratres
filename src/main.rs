@@ -1,9 +1,10 @@
+mod i18n;
 mod product;
 mod product_manager;
 mod ui;
 
-use gtk::prelude::*;
-use gtk::{glib, Application};
+use adw::prelude::*;
+use gtk::glib;
 use std::path::{Path, PathBuf};
 
 /// Identitatea aplicației instalate (Flatpak, AppImage).
@@ -18,8 +19,9 @@ fn main() -> glib::ExitCode {
     // Datele (products.json, images/) se citesc relativ la dosarul lor.
     let _ = std::env::set_current_dir(&data_dir);
 
-    let app = Application::builder().application_id(if package { APP_ID } else { APP_ID_DEVEL }).build();
-    app.connect_activate(ui::main_window::build_ui);
+    let app = adw::Application::builder().application_id(if package { APP_ID } else { APP_ID_DEVEL }).build();
+    app.connect_startup(|_| gtk::Window::set_default_icon_name(APP_ID));
+    app.connect_activate(ui::window::build);
     app.run()
 }
 

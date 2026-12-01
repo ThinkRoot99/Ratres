@@ -1,0 +1,1010 @@
+//! Fereastra lui Ratres: categoriile în stânga, lista în mijloc, detaliile lucrului ales în dreapta,
+//! editabile pe loc și salvate singure. Totul merge și din tastatură.
+
+use crate::i18n::{ro, t};
+use crate::product::{STARI, Product, fold};
+use crate::product_manager::{ProductManager, copy_image_to_app_folder, delete_orphaned_image};
+use adw::prelude::*;
+use gtk::{gdk, gio, glib};
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Filter {
+    All,
+    NoCategory,
+    Category(String),
+    Sub(String, String),
+    Location(String),
+}
+
+pub struct Ui {
+    window: adw::ApplicationWindow,
+    manager: RefCell<ProductManager>,
+    base: PathBuf,
+    filter: RefCell<Filter>,
+    selected: Cell<Option<u64>>,
+    busy: Cell<bool>,
+    save_timer: RefCell<Option<glib::SourceId>>,
+    last_deleted: RefCell<Option<Product>>,
+    sidebar_filters: RefCell<Vec<Option<Filter>>>,
+    search: gtk::SearchEntry,
+    sidebar: gtk::ListBox,
+    list: gtk::ListBox,
+    list_title: gtk::Label,
+    list_count: gtk::Label,
+    list_stack: gtk::Stack,
+    detail_stack: gtk::Stack,
+    toasts: adw::ToastOverlay,
+    d_picture: gtk::Picture,
+    d_picture_stack: gtk::Stack,
+    d_remove_picture: gtk::Button,
+    d_name: adw::EntryRow,
+    d_category: adw::EntryRow,
+    d_sub: adw::EntryRow,
+    d_location: adw::EntryRow,
+    d_quantity: adw::SpinRow,
+    d_state: adw::ComboRow,
+    d_tags: adw::EntryRow,
+    d_notes: gtk::TextView,
+}
+
+pub fn build(app: &adw::Application) {
+    if let Some(w) = app.active_window() {
+        w.present();
+        return;
+    }
+    load_css();
+    let window = adw::ApplicationWindow::builder()
+        .application(app)
+        .default_width(1240)
+        .default_height(780)
+        .width_request(900)
+        .height_request(560)
+        .title(if crate::is_package() { "Ratres" } else { "Ratres (dezvoltare)" })
+        .build();
+    if !crate::is_package() {
+        window.add_css_class("devel");
+    }
+
+    // ---- antetul: + în stânga, căutarea la mijloc, meniul în dreapta
+    let header = adw::HeaderBar::new();
+    let add = gtk::Button::builder()
+        .icon_name("list-add-symbolic")
+        .tooltip_text(format!("{} (Ctrl+N)", t("Lucru nou", "New item")))
+        .action_name("win.new")
+        .build();
+    add.add_css_class("suggested-action");
+    header.pack_start(&add);
+    let search = gtk::SearchEntry::builder()
+        .placeholder_text(t("Caută în tot: nume, locație, categorie, etichete (Ctrl+F)", "Search everything: name, location, category, tags (Ctrl+F)"))
+        .width_request(460)
+        .build();
+    header.set_title_widget(Some(&search));
+    let menu = gio::Menu::new();
+    let sec = gio::Menu::new();
+    sec.append(Some(t("Scurtături de taste", "Keyboard shortcuts")), Some("win.shortcuts"));
+    sec.append(Some(t("Despre Ratres", "About Ratres")), Some("win.about"));
+    menu.append_section(None, &sec);
+    let menu_button = gtk::MenuButton::builder()
+        .icon_name("open-menu-symbolic")
+        .menu_model(&menu)
+        .primary(true)
+        .tooltip_text(t("Meniu (F10)", "Menu (F10)"))
+        .build();
+    header.pack_end(&menu_button);
+
+    // ---- stânga: categoriile
+    let sidebar = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
+    sidebar.add_css_class("navigation-sidebar");
+    let side_scroll = gtk::ScrolledWindow::builder().child(&sidebar).hscrollbar_policy(gtk::PolicyType::Never).width_request(250).build();
+    side_scroll.add_css_class("ratres-sidebar");
+
+    // ---- mijloc: lista
+    let list_title = gtk::Label::builder().xalign(0.0).css_classes(["title-3"]).ellipsize(gtk::pango::EllipsizeMode::End).build();
+    let list_count = gtk::Label::builder().xalign(0.0).css_classes(["dim-label", "caption"]).build();
+    let list_head = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    list_head.set_margin_top(14);
+    list_head.set_margin_bottom(8);
+    list_head.set_margin_start(18);
+    list_head.set_margin_end(18);
+    list_head.append(&list_title);
+    list_head.append(&list_count);
+    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
+    list.add_css_class("navigation-sidebar");
+    list.add_css_class("ratres-list");
+    let list_scroll = gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
+    let list_empty = adw::StatusPage::builder()
+        .icon_name("edit-find-symbolic")
+        .title(t("Nimic aici", "Nothing here"))
+        .description(t("Încearcă alt cuvânt sau altă categorie, ori adaugă un lucru nou cu Ctrl+N.", "Try another word or category, or add a new item with Ctrl+N."))
+        .build();
+    list_empty.add_css_class("compact");
+    let list_stack = gtk::Stack::new();
+    list_stack.add_named(&list_scroll, Some("list"));
+    list_stack.add_named(&list_empty, Some("empty"));
+    let middle = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    middle.set_width_request(360);
+    middle.append(&list_head);
+    middle.append(&list_stack);
+    middle.add_css_class("ratres-middle");
+
+    // ---- dreapta: detaliile
+    let d_picture = gtk::Picture::builder().content_fit(gtk::ContentFit::Contain).can_shrink(true).height_request(220).build();
+    let pic_empty = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    pic_empty.set_valign(gtk::Align::Center);
+    let pic_icon = gtk::Image::from_icon_name("image-x-generic-symbolic");
+    pic_icon.set_pixel_size(48);
+    pic_icon.add_css_class("dim-label");
+    pic_empty.append(&pic_icon);
+    pic_empty.append(&gtk::Label::builder().label(t("Fără poză. Alege una sau trage-o aici.", "No picture. Choose one or drop it here.")).css_classes(["dim-label"]).build());
+    let d_picture_stack = gtk::Stack::new();
+    d_picture_stack.add_named(&pic_empty, Some("empty"));
+    d_picture_stack.add_named(&d_picture, Some("picture"));
+    d_picture_stack.set_height_request(220);
+    let pic_frame = gtk::Frame::builder().child(&d_picture_stack).build();
+    pic_frame.add_css_class("ratres-picture");
+    let choose_picture = gtk::Button::builder().label(t("Alege o poză…", "Choose a picture…")).build();
+    choose_picture.add_css_class("pill");
+    let d_remove_picture = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(t("Scoate poza", "Remove the picture")).build();
+    d_remove_picture.add_css_class("circular");
+    let pic_buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    pic_buttons.set_halign(gtk::Align::Center);
+    pic_buttons.append(&choose_picture);
+    pic_buttons.append(&d_remove_picture);
+
+    let d_name = adw::EntryRow::builder().title(t("Nume", "Name")).build();
+    let d_category = adw::EntryRow::builder().title(t("Categorie", "Category")).build();
+    let d_sub = adw::EntryRow::builder().title(t("Subcategorie", "Subcategory")).build();
+    let d_location = adw::EntryRow::builder().title(t("Locație", "Location")).build();
+    let d_quantity = adw::SpinRow::with_range(1.0, 99999.0, 1.0);
+    d_quantity.set_title(t("Cantitate", "Quantity"));
+    let states: Vec<&str> = STARI.iter().map(|(_, r, e)| if ro() { *r } else { *e }).collect();
+    let d_state = adw::ComboRow::builder().title(t("Stare", "State")).model(&gtk::StringList::new(&states)).build();
+    let d_tags = adw::EntryRow::builder().title(t("Etichete, despărțite prin virgulă", "Tags, separated by commas")).build();
+    let main_group = adw::PreferencesGroup::new();
+    main_group.add(&d_name);
+    let place_group = adw::PreferencesGroup::builder().title(t("Unde și ce", "Where and what")).build();
+    for r in [d_category.upcast_ref::<gtk::Widget>(), d_sub.upcast_ref(), d_location.upcast_ref(), d_quantity.upcast_ref(), d_state.upcast_ref(), d_tags.upcast_ref()] {
+        place_group.add(r);
+    }
+    let d_notes = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).top_margin(10).bottom_margin(10).left_margin(12).right_margin(12).build();
+    d_notes.set_size_request(-1, 90);
+    let notes_frame = gtk::Frame::builder().child(&d_notes).build();
+    notes_frame.add_css_class("ratres-notes");
+    let notes_group = adw::PreferencesGroup::builder().title(t("Note", "Notes")).build();
+    notes_group.add(&notes_frame);
+    let delete = gtk::Button::builder().label(t("Șterge lucrul", "Delete item")).halign(gtk::Align::Center).action_name("win.delete").build();
+    delete.add_css_class("destructive-action");
+    delete.add_css_class("pill");
+    let detail = gtk::Box::new(gtk::Orientation::Vertical, 18);
+    detail.set_margin_top(22);
+    detail.set_margin_bottom(28);
+    detail.set_margin_start(24);
+    detail.set_margin_end(24);
+    detail.append(&pic_frame);
+    detail.append(&pic_buttons);
+    detail.append(&main_group);
+    detail.append(&place_group);
+    detail.append(&notes_group);
+    detail.append(&delete);
+    let clamp = adw::Clamp::builder().maximum_size(620).child(&detail).build();
+    let detail_scroll = gtk::ScrolledWindow::builder().child(&clamp).hscrollbar_policy(gtk::PolicyType::Never).hexpand(true).build();
+    let detail_empty = adw::StatusPage::builder()
+        .icon_name("io.github.ThinkRoot99.Ratres")
+        .title(t("Alege un lucru din listă", "Pick an item from the list"))
+        .description(t("Detaliile lui apar aici și le poți schimba pe loc. Lucru nou: Ctrl+N.", "Its details show here, and you can change them right away. New item: Ctrl+N."))
+        .build();
+    let detail_stack = gtk::Stack::new();
+    detail_stack.add_named(&detail_empty, Some("empty"));
+    detail_stack.add_named(&detail_scroll, Some("item"));
+
+    let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    body.append(&side_scroll);
+    body.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+    body.append(&middle);
+    body.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+    body.append(&detail_stack);
+    let toasts = adw::ToastOverlay::new();
+    toasts.set_child(Some(&body));
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&header);
+    view.set_content(Some(&toasts));
+    window.set_content(Some(&view));
+
+    let ui = Rc::new(Ui {
+        window: window.clone(),
+        manager: RefCell::new(ProductManager::new(PathBuf::from("products.json"))),
+        base: PathBuf::from("."),
+        filter: RefCell::new(Filter::All),
+        selected: Cell::new(None),
+        busy: Cell::new(false),
+        save_timer: RefCell::new(None),
+        last_deleted: RefCell::new(None),
+        sidebar_filters: RefCell::new(Vec::new()),
+        search,
+        sidebar,
+        list,
+        list_title,
+        list_count,
+        list_stack,
+        detail_stack,
+        toasts,
+        d_picture,
+        d_picture_stack,
+        d_remove_picture: d_remove_picture.clone(),
+        d_name,
+        d_category,
+        d_sub,
+        d_location,
+        d_quantity,
+        d_state,
+        d_tags,
+        d_notes,
+    });
+    wire(&ui, &choose_picture, &pic_frame);
+    ui.refresh_sidebar();
+    ui.refresh_list();
+    window.present();
+    ui.list.grab_focus();
+    #[cfg(debug_assertions)]
+    probe(&ui);
+}
+
+fn load_css() {
+    let css = gtk::CssProvider::new();
+    css.load_from_string(
+        ".ratres-sidebar { background-color: var(--sidebar-bg-color); }
+         .ratres-list row { padding: 8px 10px; border-radius: 10px; }
+         .ratres-thumb { border-radius: 8px; background-color: alpha(currentColor, 0.07); }
+         .ratres-picture { border-radius: 14px; background-color: alpha(currentColor, 0.04); }
+         .ratres-notes { border-radius: 12px; }
+         .ratres-notes textview, .ratres-notes text { background: none; }
+         .ratres-count { font-size: 0.85em; padding: 0 7px; border-radius: 99px; background-color: alpha(currentColor, 0.08); }
+         .ratres-qty { font-weight: 700; font-size: 0.9em; padding: 1px 8px; border-radius: 99px; background-color: alpha(var(--accent-bg-color), 0.15); color: var(--accent-color); }
+         .ratres-state { font-size: 0.8em; font-weight: 700; padding: 1px 8px; border-radius: 99px; }
+         .stare-nou { background-color: alpha(var(--success-bg-color), 0.18); color: var(--success-color); }
+         .stare-folosit { background-color: alpha(currentColor, 0.08); }
+         .stare-defect { background-color: alpha(var(--error-bg-color), 0.18); color: var(--error-color); }
+         .stare-de-reparat { background-color: alpha(var(--warning-bg-color), 0.22); color: var(--warning-color); }
+         .stare-de-vandut { background-color: alpha(var(--accent-bg-color), 0.15); color: var(--accent-color); }
+         .ratres-section { font-size: 0.78em; font-weight: 800; letter-spacing: 0.06em; opacity: 0.55; margin: 12px 6px 2px; }",
+    );
+    if let Some(display) = gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        // varianta de dezvoltare își găsește iconița în dosarul proiectului
+        if !crate::is_package() {
+            gtk::IconTheme::for_display(&display).add_search_path(concat!(env!("CARGO_MANIFEST_DIR"), "/data/icons"));
+        }
+    }
+}
+
+fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
+    let w = &ui.window;
+    let action = |name: &str, f: Rc<dyn Fn(&Rc<Ui>)>| {
+        let a = gio::SimpleAction::new(name, None);
+        let weak = Rc::downgrade(ui);
+        a.connect_activate(move |_, _| {
+            if let Some(ui) = weak.upgrade() {
+                f(&ui);
+            }
+        });
+        w.add_action(&a);
+    };
+    action("new", Rc::new(|ui| ui.new_item()));
+    action("delete", Rc::new(|ui| ui.delete_selected()));
+    action("undo", Rc::new(|ui| ui.undo()));
+    action("search", Rc::new(|ui| {
+        ui.search.grab_focus();
+    }));
+    action("shortcuts", Rc::new(|ui| ui.show_shortcuts()));
+    action("about", Rc::new(|ui| ui.show_about()));
+    if let Some(app) = w.application() {
+        app.set_accels_for_action("win.new", &["<Control>n"]);
+        app.set_accels_for_action("win.undo", &["<Control>z"]);
+        app.set_accels_for_action("win.search", &["<Control>f"]);
+        app.set_accels_for_action("win.shortcuts", &["<Control>question", "<Control>slash"]);
+    }
+
+    // alegerea din stânga
+    let weak = Rc::downgrade(ui);
+    ui.sidebar.connect_row_selected(move |_, row| {
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.busy.get() {
+            return;
+        }
+        let Some(row) = row else { return };
+        let f = ui.sidebar_filters.borrow().get(row.index() as usize).cloned().flatten();
+        if let Some(f) = f {
+            *ui.filter.borrow_mut() = f;
+            if !ui.search.text().is_empty() {
+                ui.busy.set(true);
+                ui.search.set_text("");
+                ui.busy.set(false);
+            }
+            ui.refresh_list();
+        }
+    });
+    // alegerea din listă
+    let weak = Rc::downgrade(ui);
+    ui.list.connect_row_selected(move |_, row| {
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.busy.get() {
+            return;
+        }
+        ui.flush_save();
+        let id = row.and_then(|r| r.widget_name().parse::<u64>().ok());
+        ui.selected.set(id);
+        ui.show_detail();
+    });
+    // Enter sau dublu clic pe un rând: la detalii, pe Nume
+    let weak = Rc::downgrade(ui);
+    ui.list.connect_row_activated(move |_, _| {
+        if let Some(ui) = weak.upgrade() {
+            ui.d_name.grab_focus();
+        }
+    });
+    // căutarea
+    let weak = Rc::downgrade(ui);
+    ui.search.connect_search_changed(move |_| {
+        if let Some(ui) = weak.upgrade()
+            && !ui.busy.get()
+        {
+            ui.refresh_list();
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    ui.search.connect_stop_search(move |s| {
+        s.set_text("");
+        if let Some(ui) = weak.upgrade() {
+            ui.list.grab_focus();
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    ui.search.connect_activate(move |_| {
+        if let Some(ui) = weak.upgrade()
+            && let Some(row) = ui.list.row_at_index(0)
+        {
+            ui.list.select_row(Some(&row));
+            row.grab_focus();
+        }
+    });
+
+    // detaliile se salvează singure, la o clipă după ce te oprești din scris
+    for e in [&ui.d_name, &ui.d_category, &ui.d_sub, &ui.d_location, &ui.d_tags] {
+        let weak = Rc::downgrade(ui);
+        e.connect_changed(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                ui.schedule_save();
+            }
+        });
+    }
+    let weak = Rc::downgrade(ui);
+    ui.d_quantity.connect_notify_local(Some("value"), move |_, _| {
+        if let Some(ui) = weak.upgrade() {
+            ui.schedule_save();
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    ui.d_state.connect_selected_notify(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            ui.schedule_save();
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    ui.d_notes.buffer().connect_changed(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            ui.schedule_save();
+        }
+    });
+
+    // poza: buton, ștergere, tragere în fereastră
+    let weak = Rc::downgrade(ui);
+    choose_picture.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            ui.choose_picture();
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    ui.d_remove_picture.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_picture(None);
+        }
+    });
+    let drop = gtk::DropTarget::new(gio::File::static_type(), gdk::DragAction::COPY);
+    let weak = Rc::downgrade(ui);
+    drop.connect_drop(move |_, value, _, _| {
+        let (Some(ui), Ok(file)) = (weak.upgrade(), value.get::<gio::File>()) else { return false };
+        match file.path() {
+            Some(p) => {
+                ui.set_picture(Some(p));
+                true
+            }
+            None => false,
+        }
+    });
+    pic_frame.add_controller(drop);
+
+    // tastele care nu sunt acțiuni: Delete, F2, Esc, Ctrl+1…9
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let weak = Rc::downgrade(ui);
+    keys.connect_key_pressed(move |_, key, _, mods| {
+        let Some(ui) = weak.upgrade() else { return glib::Propagation::Proceed };
+        let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
+        let in_list = gtk::prelude::GtkWindowExt::focus(&ui.window).is_some_and(|f| f.is_ancestor(&ui.list) || f == *ui.list.upcast_ref::<gtk::Widget>());
+        match key {
+            gdk::Key::Delete | gdk::Key::KP_Delete if in_list => {
+                ui.delete_selected();
+                glib::Propagation::Stop
+            }
+            gdk::Key::F2 => {
+                ui.d_name.grab_focus();
+                glib::Propagation::Stop
+            }
+            gdk::Key::Escape if !in_list && !ui.search.has_focus() => {
+                // din detalii, înapoi în listă, pe rândul ales
+                ui.flush_save();
+                match ui.list.selected_row() {
+                    Some(r) => r.grab_focus(),
+                    None => ui.list.grab_focus(),
+                };
+                glib::Propagation::Stop
+            }
+            k if ctrl => {
+                let n = match k {
+                    gdk::Key::_1 => 1, gdk::Key::_2 => 2, gdk::Key::_3 => 3, gdk::Key::_4 => 4, gdk::Key::_5 => 5,
+                    gdk::Key::_6 => 6, gdk::Key::_7 => 7, gdk::Key::_8 => 8, gdk::Key::_9 => 9,
+                    _ => return glib::Propagation::Proceed,
+                };
+                ui.jump_to_category(n);
+                glib::Propagation::Stop
+            }
+            _ => glib::Propagation::Proceed,
+        }
+    });
+    w.add_controller(keys);
+
+    let weak = Rc::downgrade(ui);
+    w.connect_close_request(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            ui.flush_save();
+        }
+        glib::Propagation::Proceed
+    });
+}
+
+impl Ui {
+    fn categories(&self) -> Vec<(String, Vec<(String, usize)>, usize)> {
+        let m = self.manager.borrow();
+        let mut cats: Vec<(String, Vec<(String, usize)>, usize)> = Vec::new();
+        for p in m.products().iter().filter(|p| !p.categorie.trim().is_empty()) {
+            let c = p.categorie.trim().to_string();
+            let i = match cats.iter().position(|(x, _, _)| fold(x) == fold(&c)) {
+                Some(i) => i,
+                None => {
+                    cats.push((c, Vec::new(), 0));
+                    cats.len() - 1
+                }
+            };
+            cats[i].2 += 1;
+            let s = p.subcategorie.trim();
+            if !s.is_empty() {
+                match cats[i].1.iter().position(|(x, _)| fold(x) == fold(s)) {
+                    Some(j) => cats[i].1[j].1 += 1,
+                    None => cats[i].1.push((s.to_string(), 1)),
+                }
+            }
+        }
+        cats.sort_by_key(|(c, _, _)| fold(c));
+        for c in &mut cats {
+            c.1.sort_by_key(|(s, _)| fold(s));
+        }
+        cats
+    }
+
+    fn locations(&self) -> Vec<(String, usize)> {
+        let m = self.manager.borrow();
+        let mut out: Vec<(String, usize)> = Vec::new();
+        for p in m.products().iter().filter(|p| !p.cutie.trim().is_empty()) {
+            match out.iter().position(|(x, _)| fold(x) == fold(p.cutie.trim())) {
+                Some(i) => out[i].1 += 1,
+                None => out.push((p.cutie.trim().to_string(), 1)),
+            }
+        }
+        out.sort_by_key(|(l, _)| fold(l));
+        out
+    }
+
+    fn refresh_sidebar(&self) {
+        self.busy.set(true);
+        while let Some(c) = self.sidebar.first_child() {
+            self.sidebar.remove(&c);
+        }
+        let mut filters: Vec<Option<Filter>> = Vec::new();
+        let total = self.manager.borrow().products().len();
+        let none = self.manager.borrow().products().iter().filter(|p| p.categorie.trim().is_empty()).count();
+        let add_row = |filters: &mut Vec<Option<Filter>>, label: &str, count: usize, icon: Option<&str>, indent: bool, f: Filter| {
+            let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            if indent {
+                b.set_margin_start(26);
+            }
+            if let Some(i) = icon {
+                b.append(&gtk::Image::from_icon_name(i));
+            }
+            b.append(&gtk::Label::builder().label(label).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build());
+            b.append(&gtk::Label::builder().label(count.to_string()).css_classes(["ratres-count", "dim-label"]).build());
+            let row = gtk::ListBoxRow::builder().child(&b).build();
+            self.sidebar.append(&row);
+            filters.push(Some(f));
+        };
+        let add_section = |filters: &mut Vec<Option<Filter>>, label: &str| {
+            let l = gtk::Label::builder().label(label.to_uppercase()).xalign(0.0).css_classes(["ratres-section"]).build();
+            let row = gtk::ListBoxRow::builder().child(&l).selectable(false).activatable(false).focusable(false).build();
+            self.sidebar.append(&row);
+            filters.push(None);
+        };
+        add_row(&mut filters, t("Toate", "All items"), total, Some("view-grid-symbolic"), false, Filter::All);
+        let cats = self.categories();
+        if !cats.is_empty() || none > 0 {
+            add_section(&mut filters, t("Categorii", "Categories"));
+        }
+        for (c, subs, n) in &cats {
+            add_row(&mut filters, c, *n, Some("folder-symbolic"), false, Filter::Category(c.clone()));
+            for (s, k) in subs {
+                add_row(&mut filters, s, *k, None, true, Filter::Sub(c.clone(), s.clone()));
+            }
+        }
+        if none > 0 {
+            add_row(&mut filters, t("Fără categorie", "No category"), none, Some("folder-open-symbolic"), false, Filter::NoCategory);
+        }
+        let locs = self.locations();
+        if !locs.is_empty() {
+            add_section(&mut filters, t("Locații", "Locations"));
+        }
+        for (l, n) in &locs {
+            add_row(&mut filters, l, *n, Some("mark-location-symbolic"), false, Filter::Location(l.clone()));
+        }
+        // rămâne aleasă aceeași intrare, dacă mai există
+        let current = self.filter.borrow().clone();
+        let pos = filters.iter().position(|f| f.as_ref() == Some(&current)).unwrap_or(0);
+        if pos == 0 && current != Filter::All {
+            *self.filter.borrow_mut() = Filter::All;
+        }
+        *self.sidebar_filters.borrow_mut() = filters;
+        if let Some(row) = self.sidebar.row_at_index(pos as i32) {
+            self.sidebar.select_row(Some(&row));
+        }
+        self.busy.set(false);
+    }
+
+    fn visible_items(&self) -> Vec<Product> {
+        let m = self.manager.borrow();
+        let q = self.search.text().to_string();
+        let mut items: Vec<Product> = if !q.trim().is_empty() {
+            m.search(&q)
+        } else {
+            let f = self.filter.borrow();
+            m.products()
+                .iter()
+                .filter(|p| match &*f {
+                    Filter::All => true,
+                    Filter::NoCategory => p.categorie.trim().is_empty(),
+                    Filter::Category(c) => fold(p.categorie.trim()) == fold(c),
+                    Filter::Sub(c, s) => fold(p.categorie.trim()) == fold(c) && fold(p.subcategorie.trim()) == fold(s),
+                    Filter::Location(l) => fold(p.cutie.trim()) == fold(l),
+                })
+                .cloned()
+                .collect()
+        };
+        items.sort_by_key(|p| (fold(&p.categorie), fold(&p.subcategorie), fold(&p.produs)));
+        items
+    }
+
+    fn refresh_list(&self) {
+        self.busy.set(true);
+        while let Some(c) = self.list.first_child() {
+            self.list.remove(&c);
+        }
+        let items = self.visible_items();
+        let q = self.search.text().to_string();
+        let title = if !q.trim().is_empty() {
+            format!("{} „{}”", t("Rezultate pentru", "Results for"), q.trim())
+        } else {
+            match &*self.filter.borrow() {
+                Filter::All => t("Toate", "All items").to_string(),
+                Filter::NoCategory => t("Fără categorie", "No category").to_string(),
+                Filter::Category(c) => c.clone(),
+                Filter::Sub(c, s) => format!("{c} › {s}"),
+                Filter::Location(l) => l.clone(),
+            }
+        };
+        self.list_title.set_label(&title);
+        self.list_count.set_label(&count_text(items.len()));
+        let mut selected_row = None;
+        for p in &items {
+            let row = self.item_row(p);
+            if Some(p.id) == self.selected.get() {
+                selected_row = Some(row.clone());
+            }
+            self.list.append(&row);
+        }
+        self.list_stack.set_visible_child_name(if items.is_empty() { "empty" } else { "list" });
+        match selected_row {
+            Some(r) => self.list.select_row(Some(&r)),
+            None => {
+                self.list.unselect_all();
+                if self.selected.get().is_some() && !items.iter().any(|p| Some(p.id) == self.selected.get()) {
+                    self.selected.set(None);
+                    self.show_detail();
+                }
+            }
+        }
+        self.busy.set(false);
+    }
+
+    fn item_row(&self, p: &Product) -> gtk::ListBoxRow {
+        let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let thumb: gtk::Widget = match &p.cale_imagine {
+            Some(path) if self.base.join(path).exists() => {
+                let pic = gtk::Picture::for_filename(self.base.join(path));
+                pic.set_content_fit(gtk::ContentFit::Cover);
+                pic.set_size_request(44, 44);
+                pic.set_overflow(gtk::Overflow::Hidden);
+                pic.upcast()
+            }
+            _ => {
+                let i = gtk::Image::from_icon_name("package-x-generic-symbolic");
+                i.set_pixel_size(22);
+                i.set_size_request(44, 44);
+                i.add_css_class("dim-label");
+                i.upcast()
+            }
+        };
+        thumb.add_css_class("ratres-thumb");
+        thumb.set_valign(gtk::Align::Center);
+        b.append(&thumb);
+        let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        text.set_hexpand(true);
+        text.set_valign(gtk::Align::Center);
+        let name = if p.produs.trim().is_empty() { t("Fără nume", "No name").to_string() } else { p.produs.clone() };
+        text.append(&gtk::Label::builder().label(name).xalign(0.0).css_classes(["heading"]).ellipsize(gtk::pango::EllipsizeMode::End).build());
+        let mut sub: Vec<String> = Vec::new();
+        if !p.cutie.trim().is_empty() {
+            sub.push(p.cutie.trim().to_string());
+        }
+        match (p.categorie.trim(), p.subcategorie.trim()) {
+            ("", _) => {}
+            (c, "") => sub.push(c.to_string()),
+            (c, s) => sub.push(format!("{c} › {s}")),
+        }
+        if !sub.is_empty() {
+            text.append(&gtk::Label::builder().label(sub.join(" · ")).xalign(0.0).css_classes(["dim-label", "caption"]).ellipsize(gtk::pango::EllipsizeMode::End).build());
+        }
+        b.append(&text);
+        if let Some((key, r, e)) = STARI.iter().find(|(k, _, _)| !k.is_empty() && *k == p.stare) {
+            let l = gtk::Label::builder().label(if ro() { *r } else { *e }).valign(gtk::Align::Center).build();
+            l.add_css_class("ratres-state");
+            l.add_css_class(&format!("stare-{key}"));
+            b.append(&l);
+        }
+        if p.cantitate > 1 {
+            b.append(&gtk::Label::builder().label(format!("× {}", p.cantitate)).valign(gtk::Align::Center).css_classes(["ratres-qty"]).build());
+        }
+        let row = gtk::ListBoxRow::builder().child(&b).build();
+        row.set_widget_name(&p.id.to_string());
+        row
+    }
+
+    fn current(&self) -> Option<Product> {
+        self.selected.get().and_then(|id| self.manager.borrow().find_by_id(id).cloned())
+    }
+
+    fn show_detail(&self) {
+        let Some(p) = self.current() else {
+            self.detail_stack.set_visible_child_name("empty");
+            return;
+        };
+        self.busy.set(true);
+        self.d_name.set_text(&p.produs);
+        self.d_category.set_text(&p.categorie);
+        self.d_sub.set_text(&p.subcategorie);
+        self.d_location.set_text(&p.cutie);
+        self.d_quantity.set_value(p.cantitate.max(1) as f64);
+        self.d_state.set_selected(STARI.iter().position(|(k, _, _)| *k == p.stare).unwrap_or(0) as u32);
+        self.d_tags.set_text(&p.tag_uri.join(", "));
+        self.d_notes.buffer().set_text(&p.note);
+        self.show_picture(&p.cale_imagine);
+        self.detail_stack.set_visible_child_name("item");
+        self.busy.set(false);
+    }
+
+    fn show_picture(&self, path: &Option<String>) {
+        match path {
+            Some(path) if self.base.join(path).exists() => {
+                self.d_picture.set_filename(Some(self.base.join(path)));
+                self.d_picture_stack.set_visible_child_name("picture");
+                self.d_remove_picture.set_visible(true);
+            }
+            _ => {
+                self.d_picture.set_filename(None::<&Path>);
+                self.d_picture_stack.set_visible_child_name("empty");
+                self.d_remove_picture.set_visible(false);
+            }
+        }
+    }
+
+    fn schedule_save(self: &Rc<Self>) {
+        if self.busy.get() || self.selected.get().is_none() {
+            return;
+        }
+        if let Some(id) = self.save_timer.borrow_mut().take() {
+            id.remove();
+        }
+        let weak = Rc::downgrade(self);
+        let id = glib::timeout_add_local_once(std::time::Duration::from_millis(450), move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.save_timer.borrow_mut().take();
+                ui.save_detail();
+            }
+        });
+        *self.save_timer.borrow_mut() = Some(id);
+    }
+
+    /// Ce așteaptă să fie salvat se salvează acum (la schimbarea rândului, la închidere).
+    fn flush_save(&self) {
+        if let Some(id) = self.save_timer.borrow_mut().take() {
+            id.remove();
+            self.save_detail();
+        }
+    }
+
+    fn save_detail(&self) {
+        let Some(old) = self.current() else { return };
+        let b = self.d_notes.buffer();
+        let tags: Vec<String> = self.d_tags.text().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        let new = Product {
+            id: old.id,
+            produs: self.d_name.text().trim().to_string(),
+            cutie: self.d_location.text().trim().to_string(),
+            tag_uri: tags,
+            cale_imagine: old.cale_imagine.clone(),
+            categorie: self.d_category.text().trim().to_string(),
+            subcategorie: self.d_sub.text().trim().to_string(),
+            cantitate: self.d_quantity.value().round().max(1.0) as u32,
+            stare: STARI.get(self.d_state.selected() as usize).map(|s| s.0.to_string()).unwrap_or_default(),
+            note: b.text(&b.start_iter(), &b.end_iter(), false).trim_end().to_string(),
+        };
+        if new == old {
+            return;
+        }
+        self.manager.borrow_mut().update(old.id, new);
+        self.refresh_sidebar();
+        self.refresh_list();
+    }
+
+    fn new_item(self: &Rc<Self>) {
+        self.flush_save();
+        let (c, s) = match &*self.filter.borrow() {
+            Filter::Category(c) => (c.clone(), String::new()),
+            Filter::Sub(c, s) => (c.clone(), s.clone()),
+            _ => (String::new(), String::new()),
+        };
+        let mut p = Product::new_in(&c, &s);
+        if let Filter::Location(l) = &*self.filter.borrow() {
+            p.cutie = l.clone();
+        }
+        self.manager.borrow_mut().add(p);
+        let id = self.manager.borrow().products().iter().map(|p| p.id).max();
+        self.busy.set(true);
+        self.search.set_text("");
+        self.busy.set(false);
+        self.selected.set(id);
+        self.refresh_sidebar();
+        self.refresh_list();
+        self.show_detail();
+        self.d_name.grab_focus();
+    }
+
+    fn delete_selected(self: &Rc<Self>) {
+        self.flush_save();
+        let Some(p) = self.current() else { return };
+        // rândul de dedesubt (sau de deasupra) devine cel ales
+        let next = self.list.selected_row().and_then(|r| self.list.row_at_index(r.index() + 1).or_else(|| if r.index() > 0 { self.list.row_at_index(r.index() - 1) } else { None }));
+        let next_id = next.and_then(|r| r.widget_name().parse::<u64>().ok());
+        self.manager.borrow_mut().remove(p.id);
+        let name = if p.produs.trim().is_empty() { t("Lucrul fără nume", "The unnamed item").to_string() } else { format!("„{}”", p.produs.trim()) };
+        *self.last_deleted.borrow_mut() = Some(p);
+        self.selected.set(next_id);
+        self.refresh_sidebar();
+        self.refresh_list();
+        self.show_detail();
+        if let Some(r) = self.list.selected_row() {
+            r.grab_focus();
+        }
+        let toast = adw::Toast::builder()
+            .title(format!("{name} {}", t("a fost șters.", "was deleted.")))
+            .button_label(t("Anulează", "Undo"))
+            .action_name("win.undo")
+            .timeout(8)
+            .build();
+        self.toasts.add_toast(toast);
+    }
+
+    fn undo(self: &Rc<Self>) {
+        let Some(p) = self.last_deleted.borrow_mut().take() else { return };
+        let id = p.id;
+        self.manager.borrow_mut().restore(p);
+        self.selected.set(Some(id));
+        self.refresh_sidebar();
+        self.refresh_list();
+        self.show_detail();
+        if let Some(r) = self.list.selected_row() {
+            r.grab_focus();
+        }
+    }
+
+    fn jump_to_category(&self, n: usize) {
+        let filters = self.sidebar_filters.borrow().clone();
+        let mut k = 0;
+        for (i, f) in filters.iter().enumerate() {
+            if let Some(Filter::Category(_)) = f {
+                k += 1;
+                if k == n {
+                    if let Some(row) = self.sidebar.row_at_index(i as i32) {
+                        self.sidebar.select_row(Some(&row));
+                        row.grab_focus();
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    fn choose_picture(self: &Rc<Self>) {
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some(t("Poze", "Pictures")));
+        filter.add_mime_type("image/*");
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        let dialog = gtk::FileDialog::builder().title(t("Alege o poză", "Choose a picture")).filters(&filters).modal(true).build();
+        let weak = Rc::downgrade(self);
+        dialog.open(Some(&self.window), gio::Cancellable::NONE, move |res| {
+            if let (Some(ui), Ok(file)) = (weak.upgrade(), res)
+                && let Some(p) = file.path()
+            {
+                ui.set_picture(Some(p));
+            }
+        });
+    }
+
+    fn set_picture(&self, source: Option<PathBuf>) {
+        self.flush_save();
+        let Some(mut p) = self.current() else { return };
+        let old = p.cale_imagine.clone();
+        p.cale_imagine = match source {
+            Some(src) => match copy_image_to_app_folder(&src, &self.base.join("images")) {
+                Ok(rel) => Some(rel),
+                Err(_) => {
+                    self.toasts.add_toast(adw::Toast::new(t("Poza nu a putut fi copiată.", "The picture could not be copied.")));
+                    return;
+                }
+            },
+            None => None,
+        };
+        let new = p.cale_imagine.clone();
+        let id = p.id;
+        self.manager.borrow_mut().update(id, p);
+        let products: Vec<Product> = self.manager.borrow().products().to_vec();
+        delete_orphaned_image(&products, &old, &new, &self.base);
+        self.show_picture(&new);
+        self.refresh_list();
+    }
+
+    fn show_shortcuts(&self) {
+        let dialog = adw::ShortcutsDialog::new();
+        let groups: [(&str, &[(&str, &str)]); 3] = [
+            (
+                t("Lucrurile", "Items"),
+                &[
+                    (t("Lucru nou", "New item"), "<Control>n"),
+                    (t("Editează lucrul ales (la Nume)", "Edit the selected item (Name)"), "F2"),
+                    (t("Înapoi în listă", "Back to the list"), "Escape"),
+                    (t("Șterge lucrul ales (din listă)", "Delete the selected item (from the list)"), "Delete"),
+                    (t("Anulează ștergerea", "Undo the deletion"), "<Control>z"),
+                ],
+            ),
+            (
+                t("Căutarea și categoriile", "Search and categories"),
+                &[
+                    (t("Caută", "Search"), "<Control>f"),
+                    (t("Primul rezultat", "First result"), "Return"),
+                    (t("Mergi la categoria 1…9", "Go to category 1…9"), "<Control>1"),
+                    (t("Prin listă", "Through the list"), "Up Down"),
+                ],
+            ),
+            (
+                t("Fereastra", "Window"),
+                &[
+                    (t("Meniul", "Menu"), "F10"),
+                    (t("Scurtăturile de taste", "Keyboard shortcuts"), "<Control>question"),
+                ],
+            ),
+        ];
+        for (title, items) in groups {
+            let section = adw::ShortcutsSection::new(Some(title));
+            for (label, accel) in items {
+                section.add(adw::ShortcutsItem::new(label, accel));
+            }
+            dialog.add(section);
+        }
+        dialog.present(Some(&self.window));
+    }
+
+    fn show_about(&self) {
+        let about = adw::AboutDialog::builder()
+            .application_name("Ratres")
+            .application_icon("io.github.ThinkRoot99.Ratres")
+            .version(env!("CARGO_PKG_VERSION"))
+            .developer_name("ThinkRoot")
+            .comments(t(
+                "Evidența lucrurilor tale, hardware-ul mai întâi: ce ai și unde e. Construit de Claude AI, testat de ThinkRoot.",
+                "Keep track of your things, hardware first: what you have and where it is. Built by Claude AI, tested by ThinkRoot.",
+            ))
+            .website("https://ratres.thinkopen.ro")
+            .support_url("mailto:ratres@thinkopen.ro")
+            .issue_url("https://github.com/ThinkRoot99/Ratres/issues")
+            .license_type(gtk::License::Gpl30)
+            .build();
+        about.present(Some(&self.window));
+    }
+}
+
+fn count_text(n: usize) -> String {
+    if ro() {
+        match n {
+            0 => "niciun lucru".into(),
+            1 => "un lucru".into(),
+            n if n % 100 >= 20 || n % 100 == 0 => format!("{n} de lucruri"),
+            n => format!("{n} lucruri"),
+        }
+    } else if n == 1 {
+        "1 item".into()
+    } else {
+        format!("{n} items")
+    }
+}
+
+/// Doar la dezvoltare: RATRES_ALEGE=<nr> alege al n-lea rând din listă, RATRES_CAUTA=<text> caută,
+/// RATRES_CATEGORIE=<nr> alege categoria, RATRES_PNG=<fișier> face o captură a ferestrei și închide.
+#[cfg(debug_assertions)]
+fn probe(ui: &Rc<Ui>) {
+    let Ok(png) = std::env::var("RATRES_PNG") else { return };
+    if let Ok(n) = std::env::var("RATRES_CATEGORIE").map(|v| v.parse::<usize>().unwrap_or(1)) {
+        ui.jump_to_category(n);
+    }
+    if let Ok(q) = std::env::var("RATRES_CAUTA") {
+        ui.search.set_text(&q);
+    }
+    if let Ok(n) = std::env::var("RATRES_ALEGE").map(|v| v.parse::<i32>().unwrap_or(0))
+        && let Some(r) = ui.list.row_at_index(n)
+    {
+        ui.list.select_row(Some(&r));
+    }
+    if std::env::var_os("RATRES_SCURTATURI").is_some() {
+        ui.show_shortcuts();
+    }
+    let w = ui.window.clone();
+    glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
+        let (width, height) = (w.width(), w.height());
+        let paintable = gtk::WidgetPaintable::new(Some(&w));
+        let snapshot = gtk::Snapshot::new();
+        paintable.snapshot(&snapshot, width as f64, height as f64);
+        if let (Some(node), Some(renderer)) = (snapshot.to_node(), w.native().and_then(|n| n.renderer())) {
+            let texture = renderer.render_texture(&node, None);
+            let _ = texture.save_to_png(&png);
+        }
+        w.close();
+    });
+}
