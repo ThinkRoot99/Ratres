@@ -548,6 +548,32 @@
   {
     "type": "archive",
     "archive-type": "tar-gzip",
+    "url": "https://static.crates.io/crates/pangocairo/pangocairo-0.22.9.crate",
+    "sha256": "bd199a0fef965b3ebda91a929a1ab5e7729538882c68e8de38e1904d2e094757",
+    "dest": "cargo/vendor/pangocairo-0.22.9"
+  },
+  {
+    "type": "inline",
+    "contents": "{\"package\": \"bd199a0fef965b3ebda91a929a1ab5e7729538882c68e8de38e1904d2e094757\", \"files\": {}}",
+    "dest": "cargo/vendor/pangocairo-0.22.9",
+    "dest-filename": ".cargo-checksum.json"
+  },
+  {
+    "type": "archive",
+    "archive-type": "tar-gzip",
+    "url": "https://static.crates.io/crates/pangocairo-sys/pangocairo-sys-0.22.9.crate",
+    "sha256": "a649a616d67ae68539bc85f00fb45d36fba742ed20fc20e6712a15d8ee52bd3f",
+    "dest": "cargo/vendor/pangocairo-sys-0.22.9"
+  },
+  {
+    "type": "inline",
+    "contents": "{\"package\": \"a649a616d67ae68539bc85f00fb45d36fba742ed20fc20e6712a15d8ee52bd3f\", \"files\": {}}",
+    "dest": "cargo/vendor/pangocairo-sys-0.22.9",
+    "dest-filename": ".cargo-checksum.json"
+  },
+  {
+    "type": "archive",
+    "archive-type": "tar-gzip",
     "url": "https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.18.crate",
     "sha256": "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752",
     "dest": "cargo/vendor/pin-project-lite-0.2.18"
@@ -595,6 +621,19 @@
     "type": "inline",
     "contents": "{\"package\": \"985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9\", \"files\": {}}",
     "dest": "cargo/vendor/proc-macro2-1.0.107",
+    "dest-filename": ".cargo-checksum.json"
+  },
+  {
+    "type": "archive",
+    "archive-type": "tar-gzip",
+    "url": "https://static.crates.io/crates/qrcodegen/qrcodegen-1.8.0.crate",
+    "sha256": "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142",
+    "dest": "cargo/vendor/qrcodegen-1.8.0"
+  },
+  {
+    "type": "inline",
+    "contents": "{\"package\": \"4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142\", \"files\": {}}",
+    "dest": "cargo/vendor/qrcodegen-1.8.0",
     "dest-filename": ".cargo-checksum.json"
   },
   {

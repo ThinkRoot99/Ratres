@@ -71,6 +71,11 @@
   </keywords>
 
   <releases>
+    <release version="0.3.0" date="2026-12-05">
+      <description>
+        <p>Export and import (ZIP with pictures, CSV, JSON), printing the list, QR code labels for boxes, finding mistakes and suggesting categories, renaming and merging categories, subcategories and locations, location descriptions, several subcategories per item, a clearer menu and a key for every command.</p>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-12-05">
       <description>
         <p>Searching for a whole location, such as "box 2", now finds only what is in that location, without also matching "2 TB" or "250 GB".</p>
