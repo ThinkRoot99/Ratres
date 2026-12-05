@@ -979,13 +979,14 @@ impl Ui {
         });
     }
 
-    /// Importă o arhivă Ratres sau un products.json (de exemplu din RootStock).
+    /// Importă o arhivă Ratres, un products.json (de exemplu din RootStock) sau un tabel CSV.
     fn import(self: &Rc<Self>) {
         self.flush_save();
         let filter = gtk::FileFilter::new();
-        filter.set_name(Some(t("Liste Ratres (.zip, .json)", "Ratres lists (.zip, .json)")));
+        filter.set_name(Some(t("Liste (.zip, .json, .csv)", "Lists (.zip, .json, .csv)")));
         filter.add_suffix("zip");
         filter.add_suffix("json");
+        filter.add_suffix("csv");
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
         let dialog = gtk::FileDialog::builder().title(t("Importă o listă", "Import a list")).filters(&filters).modal(true).build();
@@ -1008,8 +1009,15 @@ impl Ui {
                         "The archive was remade by another program, with compression. Import the archive made by Ratres, or the products.json inside it.",
                     ),
                     ImportError::NoList => t("În arhivă nu e nicio listă Ratres (products.json).", "There is no Ratres list (products.json) in the archive."),
-                    ImportError::NotAnArchive => t("Fișierul nu e o listă Ratres: alege o arhivă .zip făcută de Ratres sau un products.json.", "This file is not a Ratres list: choose a .zip archive made by Ratres or a products.json."),
+                    ImportError::NotAnArchive => t(
+                        "Fișierul nu e o listă Ratres: alege o arhivă .zip făcută de Ratres, un products.json sau un tabel .csv.",
+                        "This file is not a Ratres list: choose a .zip archive made by Ratres, a products.json or a .csv spreadsheet.",
+                    ),
                     ImportError::Io => t("Fișierul nu a putut fi citit.", "The file could not be read."),
+                    ImportError::CsvNoName => t(
+                        "Tabelul n-are coloana „Nume”. Primul rând trebuie să aibă numele coloanelor; detalii în documentație.",
+                        "The spreadsheet has no \"Name\" column. The first row must have the column names; details in the docs.",
+                    ),
                 });
                 return;
             }

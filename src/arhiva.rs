@@ -3,7 +3,8 @@
 //! Arhiva Ratres e un ZIP obișnuit, fără compresie (pozele sunt deja comprimate): products.json și dosarul images/
 //! cu pozele folosite. Se deschide cu orice program de arhive. Importul primește o astfel de arhivă sau un
 //! products.json (de exemplu lista din RootStock), cu pozele din dosarul images/ de lângă el.
-//! Tabelul (CSV) e doar pentru citit în LibreOffice sau Excel; nu se importă înapoi.
+//! Tabelul (CSV) se exportă pentru LibreOffice sau Excel și se poate importa înapoi, ca și un tabel făcut de mână:
+//! coloanele se recunosc după numele din primul rând (în română sau engleză), în orice ordine; doar „Nume” e obligatorie.
 
 use crate::product::{Product, STARI};
 use crate::product_manager::copy_image_to_app_folder;
@@ -202,6 +203,8 @@ pub enum ImportError {
     Compressed,
     /// Arhiva n-are products.json sau acesta nu se poate citi.
     NoList,
+    /// Tabelul n-are coloana cu numele lucrului.
+    CsvNoName,
     Io,
 }
 
@@ -211,6 +214,9 @@ pub fn import(src: &Path, images_dir: &Path) -> Result<Vec<Product>, ImportError
     let bytes = fs::read(src).map_err(|_| ImportError::Io)?;
     if bytes.starts_with(b"PK") {
         return import_zip(&bytes, images_dir);
+    }
+    if src.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) {
+        return import_csv(&String::from_utf8_lossy(&bytes));
     }
     let mut products: Vec<Product> = serde_json::from_slice(&bytes).map_err(|_| ImportError::NotAnArchive)?;
     let dir = src.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -251,6 +257,109 @@ fn import_zip(bytes: &[u8], images_dir: &Path) -> Result<Vec<Product>, ImportErr
         }
     }
     let _ = fs::remove_dir_all(&tmp);
+    Ok(products)
+}
+
+// ---------- importul din tabel
+
+/// Desparte textul CSV în rânduri și câmpuri: ghilimele duble, ghilimele dublate în interior, rânduri noi în câmpuri.
+fn parse_csv(text: &str, sep: char) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut field = String::new();
+    let mut quoted = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    field.push('"');
+                    chars.next();
+                } else {
+                    quoted = false;
+                }
+            } else {
+                field.push(c);
+            }
+        } else if c == '"' {
+            quoted = true;
+        } else if c == sep {
+            row.push(std::mem::take(&mut field));
+        } else if c == '\n' || c == '\r' {
+            if c == '\r' && chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            row.push(std::mem::take(&mut field));
+            rows.push(std::mem::take(&mut row));
+        } else {
+            field.push(c);
+        }
+    }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        rows.push(row);
+    }
+    rows.retain(|r| r.iter().any(|f| !f.trim().is_empty()));
+    rows
+}
+
+/// Ce coloană e ce: după numele din antet, fără diacritice și fără litere mari, în română sau engleză.
+fn column_of(header: &str) -> Option<usize> {
+    let h = crate::product::fold(header.trim());
+    let names: [&[&str]; 8] = [
+        &["nume", "name", "lucru", "item", "produs", "denumire"],
+        &["categorie", "category"],
+        &["subcategorie", "subcategory"],
+        &["locatie", "location", "cutie", "box", "loc", "place"],
+        &["cantitate", "quantity", "buc", "buc.", "bucati", "qty", "count"],
+        &["stare", "state", "status", "condition"],
+        &["etichete", "tags", "eticheta", "tag"],
+        &["note", "notes", "nota", "observatii", "comments"],
+    ];
+    names.iter().position(|n| n.contains(&h.as_str()))
+}
+
+/// Starea din tabel: cheia din fișier sau numele din meniu, în română sau engleză; altceva rămâne nespus.
+fn state_of(text: &str) -> String {
+    let f = crate::product::fold(text.trim());
+    STARI
+        .iter()
+        .find(|s| !s.0.is_empty() && (f == s.0 || f == crate::product::fold(s.1) || f == crate::product::fold(s.2)))
+        .map(|s| s.0.to_string())
+        .unwrap_or_default()
+}
+
+fn import_csv(text: &str) -> Result<Vec<Product>, ImportError> {
+    let text = text.trim_start_matches('\u{feff}');
+    let first = text.lines().next().unwrap_or("");
+    let sep = [';', ',', '\t'].into_iter().max_by_key(|c| first.matches(*c).count()).unwrap_or(',');
+    let mut rows = parse_csv(text, sep).into_iter();
+    let header = rows.next().ok_or(ImportError::CsvNoName)?;
+    let cols: Vec<Option<usize>> = header.iter().map(|h| column_of(h)).collect();
+    if !cols.contains(&Some(0)) {
+        return Err(ImportError::CsvNoName);
+    }
+    let mut products = Vec::new();
+    for row in rows {
+        let mut p = Product { cantitate: 1, ..Default::default() };
+        for (i, value) in row.iter().enumerate() {
+            let v = value.trim();
+            match cols.get(i).copied().flatten() {
+                Some(0) => p.produs = v.to_string(),
+                Some(1) => p.categorie = v.to_string(),
+                Some(2) => p.subcategorie = v.to_string(),
+                Some(3) => p.cutie = v.to_string(),
+                Some(4) => p.cantitate = v.parse::<u32>().ok().filter(|n| *n > 0).unwrap_or(1),
+                Some(5) => p.stare = state_of(v),
+                Some(6) => p.tag_uri = v.split([',', ';']).map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).collect(),
+                Some(7) => p.note = value.trim_end().to_string(),
+                _ => {}
+            }
+        }
+        if !p.produs.is_empty() {
+            products.push(p);
+        }
+    }
     Ok(products)
 }
 
@@ -314,12 +423,111 @@ mod tests {
     }
 
     #[test]
+    fn a_json_list_needs_only_the_names() {
+        let a = temp_dir("json_minim");
+        fs::write(a.join("l.json"), r#"[{"produs":"SSD"},{"produs":"Cablu","cutie":"Cutia 3","cantitate":4,"stare":"folosit"}]"#).unwrap();
+        let got = import(&a.join("l.json"), &a.join("images")).unwrap();
+        assert_eq!((got[0].produs.as_str(), got[0].cutie.as_str(), got[0].cantitate), ("SSD", "", 1));
+        assert_eq!((got[1].cutie.as_str(), got[1].cantitate, got[1].stare.as_str()), ("Cutia 3", 4, "folosit"));
+    }
+
+    #[test]
+    fn the_examples_in_the_docs_import_as_described() {
+        let a = temp_dir("documentatie");
+        let examples: [(&str, &str, usize); 6] = [
+            ("t.csv", r#"Nume;Locație
+SSD Samsung 870 EVO 1 TB;Cutia 1
+Cablu HDMI 2 m;Cutia 3"#, 2),
+            ("t.csv", r#""Nume","Categorie","Subcategorie","Locație","Cantitate","Stare","Etichete","Note"
+"SSD Samsung 870 EVO 1 TB","Componente","SSD-uri","Cutia 1",2,"Nou","sata, 2.5",""
+"Cablu HDMI 2 m","Cabluri","HDMI","Cutia 3",4,"Folosit","","Unul are mufa slăbită.""#, 2),
+            ("l.json", r#"[
+  {
+    "produs": "SSD Samsung 870 EVO 1 TB",
+    "cutie": "Cutia 1",
+    "categorie": "Componente",
+    "subcategorie": "SSD-uri",
+    "cantitate": 2,
+    "stare": "nou",
+    "tag_uri": ["sata", "2.5"],
+    "note": "",
+    "cale_imagine": "images/ssd.png"
+  },
+  {
+    "produs": "Cablu HDMI 2 m",
+    "cutie": "Cutia 3"
+  }
+]"#, 2),
+            ("t.csv", r#"Name,Location
+Samsung 870 EVO 1 TB SSD,Box 1
+"HDMI cable, 2 m",Box 3"#, 2),
+            ("t.csv", r#""Name","Category","Subcategory","Location","Quantity","State","Tags","Notes"
+"Samsung 870 EVO 1 TB SSD","Components","SSDs","Box 1",2,"New","sata, 2.5",""
+"HDMI cable, 2 m","Cables","HDMI","Box 3",4,"Used","","One has a loose plug.""#, 2),
+            ("l.json", r#"[
+  {
+    "produs": "Samsung 870 EVO 1 TB SSD",
+    "cutie": "Box 1",
+    "categorie": "Components",
+    "subcategorie": "SSDs",
+    "cantitate": 2,
+    "stare": "nou",
+    "tag_uri": ["sata", "2.5"],
+    "note": "",
+    "cale_imagine": "images/ssd.png"
+  },
+  {
+    "produs": "HDMI cable, 2 m",
+    "cutie": "Box 3"
+  }
+]"#, 2),
+        ];
+        for (i, (file, text, n)) in examples.iter().enumerate() {
+            let f = a.join(format!("{i}-{file}"));
+            fs::write(&f, text).unwrap();
+            let got = import(&f, &a.join("images")).unwrap();
+            assert_eq!(got.len(), *n, "{file}");
+            assert!(got.iter().all(|p| !p.produs.is_empty() && !p.cutie.is_empty()), "{file}");
+        }
+    }
+
+    #[test]
     fn rejects_what_is_not_a_list() {
         let a = temp_dir("rau");
         fs::write(a.join("x.txt"), "nu e listă").unwrap();
         assert_eq!(import(&a.join("x.txt"), &a.join("images")), Err(ImportError::NotAnArchive));
         write_zip(&a.join("gol.zip"), &[("altceva.txt".into(), b"x".to_vec())]).unwrap();
         assert_eq!(import(&a.join("gol.zip"), &a.join("images")), Err(ImportError::NoList));
+    }
+
+    #[test]
+    fn imports_back_the_exported_csv() {
+        let mut p = item("Cablu \"lung\", 2 m", "Cutia 3", None);
+        p.id = 0;
+        p.cale_imagine = None;
+        p.categorie = "Cabluri".into();
+        p.subcategorie = "HDMI".into();
+        p.tag_uri = vec!["hdmi".into(), "2m".into()];
+        p.note = "pe două rânduri\nal doilea".into();
+        for ro in [true, false] {
+            let a = temp_dir(if ro { "csv_ro" } else { "csv_en" });
+            fs::write(a.join("lista.csv"), csv(std::slice::from_ref(&p), ro)).unwrap();
+            assert_eq!(import(&a.join("lista.csv"), &a.join("images")).unwrap(), vec![p.clone()]);
+        }
+    }
+
+    #[test]
+    fn imports_a_hand_made_spreadsheet() {
+        let a = temp_dir("csv_mana");
+        // punct și virgulă (LibreOffice în română), coloane în altă ordine, una necunoscută, fără diacritice în antet
+        fs::write(a.join("t.csv"), "Locatie;Nume;Pret;Stare;Buc.\nCutia 1;SSD 1 TB;300;folosit;2\n;;;;\nDebara;Bormașină;;De reparat;\nRaft;Mouse;;ceva;zero\n").unwrap();
+        let got = import(&a.join("t.csv"), &a.join("images")).unwrap();
+        assert_eq!(got.len(), 3);
+        assert_eq!((got[0].produs.as_str(), got[0].cutie.as_str(), got[0].stare.as_str(), got[0].cantitate), ("SSD 1 TB", "Cutia 1", "folosit", 2));
+        assert_eq!((got[1].stare.as_str(), got[1].cantitate), ("de-reparat", 1));
+        assert_eq!((got[2].stare.as_str(), got[2].cantitate), ("", 1));
+        fs::write(a.join("fara.csv"), "Locatie,Stare\nCutia 1,Nou\n").unwrap();
+        assert_eq!(import(&a.join("fara.csv"), &a.join("images")), Err(ImportError::CsvNoName));
     }
 
     #[test]

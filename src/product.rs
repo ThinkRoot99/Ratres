@@ -10,8 +10,11 @@ pub struct Product {
     /// Numele lucrului.
     pub produs: String,
     /// Locația: cutia, sertarul, raftul în care stă.
+    #[serde(default)]
     pub cutie: String,
+    #[serde(default)]
     pub tag_uri: Vec<String>,
+    #[serde(default)]
     pub cale_imagine: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub categorie: String,
