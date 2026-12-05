@@ -19,7 +19,7 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 - **A new icon**: a wooden cabinet with its lower drawer pulled open (the name is "sertar", Romanian for *drawer*, written backwards), plus a symbolic variant.
 
 - **New fields for every item**: category and subcategory, quantity, state (new, used, broken, to repair, to sell) and notes. Older `products.json` files load unchanged; the box becomes the item's location.
-- **Better search**: without diacritics or capital letters ("sertar" finds "Sertăraș"), across name, location, category, tags and notes; several words must all match ("ssd box 2").
+- **Better search**: without diacritics or capital letters ("sertar" finds "Sertăraș"), across name, location, category, tags and notes; several words must all match, in any order ("ddr4 laptop" finds only the laptop memory).
 
 ### Changed
 - **New name: Ratres** (from RootStock), with the application id `io.github.ThinkRoot99.Ratres` and a project of its own, with git history from here on.
