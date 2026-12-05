@@ -85,6 +85,27 @@ pub fn similar_locations(products: &[Product]) -> Vec<Merge> {
     out
 }
 
+// ---------- categoriile care sunt de fapt locații
+
+/// Un lucru care are la categorie numele unei locații (de exemplu „Cutia 02”).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Misplaced {
+    pub id: u64,
+    pub name: String,
+    pub category: String,
+    pub location: String,
+}
+
+/// Lucrurile la care categoria e numele unei locații din listă: numele de cutii scrise din greșeală la „Categorie”.
+pub fn categories_that_are_locations(products: &[Product]) -> Vec<Misplaced> {
+    let locs: Vec<String> = locations(products).into_iter().map(|(l, _)| fold(&l)).collect();
+    products
+        .iter()
+        .filter(|p| !p.categorie.trim().is_empty() && locs.contains(&fold(p.categorie.trim())))
+        .map(|p| Misplaced { id: p.id, name: p.produs.clone(), category: p.categorie.trim().to_string(), location: p.cutie.trim().to_string() })
+        .collect()
+}
+
 // ---------- categoriile sugerate
 
 /// Cuvintele care spun ceva despre un lucru: fără diacritice, de cel puțin două litere, fără numere și unități.
@@ -154,7 +175,9 @@ pub struct Suggestion {
 pub fn category_suggestions(products: &[Product]) -> Vec<Suggestion> {
     // cuvânt → (categorie, subcategorie) → de câte ori
     let mut seen: Vec<(String, String, String, usize)> = Vec::new();
-    for p in products.iter().filter(|p| !p.categorie.trim().is_empty()) {
+    let misplaced = categories_that_are_locations(products);
+    let learn_from = products.iter().filter(|p| !p.categorie.trim().is_empty() && !misplaced.iter().any(|m| m.id == p.id));
+    for p in learn_from {
         let mut ws = words(&p.produs);
         ws.sort();
         ws.dedup();
@@ -280,6 +303,21 @@ mod tests {
         ];
         let s = category_suggestions(&l);
         assert_eq!(s.iter().map(|x| (x.id, x.category.as_str(), x.sub.as_str())).collect::<Vec<_>>(), [(4, "Componente", "SSD-uri"), (6, "Cabluri", "HDMI")]);
+    }
+
+    #[test]
+    fn box_names_written_as_categories_are_found_and_not_learned() {
+        let l = vec![
+            p(1, "SSD Samsung", "Cutia 02", "Cutia 02", ""),
+            p(2, "SSD Crucial", "", "cutia 02", ""),
+            p(3, "HDD WD", "Cutia 02", "Componente", "HDD-uri"),
+            p(4, "SSD Kingston", "Cutia 01", "", ""),
+        ];
+        let m = categories_that_are_locations(&l);
+        assert_eq!(m.iter().map(|x| x.id).collect::<Vec<_>>(), [1, 2]);
+        // „Cutia 02” nu e propusă drept categorie pentru alt SSD; rămân termenii obișnuiți
+        let s = category_suggestions(&l);
+        assert_eq!(s.iter().find(|x| x.id == 4).map(|x| x.category.as_str()), Some(t("Componente", "Components")));
     }
 
     #[test]

@@ -89,6 +89,18 @@ impl ProductManager {
         n
     }
 
+    /// Categoria unui lucru era de fapt o locație: dacă lucrul n-are locație, o primește; categoria se golește
+    /// (subcategoria, dacă era, urcă în locul ei).
+    pub fn category_to_location(&mut self, id: u64) {
+        if let Some(p) = self.products.iter_mut().find(|p| p.id == id) {
+            if p.cutie.trim().is_empty() {
+                p.cutie = p.categorie.trim().to_string();
+            }
+            p.categorie = std::mem::take(&mut p.subcategorie);
+            self.save();
+        }
+    }
+
     /// Pune categoria și subcategoria unui lucru.
     pub fn set_category(&mut self, id: u64, category: &str, sub: &str) {
         if let Some(p) = self.products.iter_mut().find(|p| p.id == id) {
@@ -594,6 +606,11 @@ mod tests {
         assert_eq!(manager.rename_location("Curtia 02", "Cutia 02"), 2);
         assert!(manager.products().iter().all(|p| p.cutie == "Cutia 02"));
         manager.set_category(1, "Componente", "HDD-uri");
+        manager.add(Product { produs: "D".into(), categorie: "Cutia 02".into(), ..Default::default() });
+        let d = manager.products().last().unwrap().id;
+        manager.category_to_location(d);
+        let d = manager.find_by_id(d).unwrap();
+        assert_eq!((d.cutie.as_str(), d.categorie.as_str()), ("Cutia 02", ""));
         assert_eq!(manager.find_by_id(1).unwrap().subcategorie, "HDD-uri");
         fs::remove_dir_all(&root).unwrap();
     }
