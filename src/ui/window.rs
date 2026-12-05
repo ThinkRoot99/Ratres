@@ -654,12 +654,13 @@ impl Ui {
     fn item_row(&self, p: &Product) -> gtk::ListBoxRow {
         let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let thumb: gtk::Widget = match &p.cale_imagine {
-            Some(path) if self.base.join(path).exists() => {
-                let pic = gtk::Picture::for_filename(self.base.join(path));
-                pic.set_content_fit(gtk::ContentFit::Cover);
-                pic.set_size_request(44, 44);
-                pic.set_overflow(gtk::Overflow::Hidden);
-                pic.upcast()
+            Some(path) if let Some(tex) = thumbnail(&self.base.join(path)) => {
+                // mărime fixă: o poză mare ar crește altfel până la mărimea ei și ar înghiți numele
+                let img = gtk::Image::from_paintable(Some(&tex));
+                img.set_pixel_size(44);
+                img.set_size_request(44, 44);
+                img.set_overflow(gtk::Overflow::Hidden);
+                img.upcast()
             }
             _ => {
                 let i = gtk::Image::from_icon_name("package-x-generic-symbolic");
@@ -984,7 +985,7 @@ fn count_text(n: usize) -> String {
 }
 
 /// Doar la dezvoltare: RATRES_ALEGE=<nr> alege al n-lea rând din listă, RATRES_CAUTA=<text> caută,
-/// RATRES_CATEGORIE=<nr> alege categoria, RATRES_PNG=<fișier> face o captură a ferestrei și închide
+/// RATRES_CATEGORIE=<nr> alege categoria, RATRES_LOCATIE=<nume> alege locația, RATRES_PNG=<fișier> face o captură a ferestrei și închide
 /// (RATRES_SCARA=2 o face de două ori mai mare).
 #[cfg(debug_assertions)]
 fn probe(ui: &Rc<Ui>) {
@@ -995,6 +996,14 @@ fn probe(ui: &Rc<Ui>) {
     let Ok(png) = std::env::var("RATRES_PNG") else { return };
     if let Ok(n) = std::env::var("RATRES_CATEGORIE").map(|v| v.parse::<usize>().unwrap_or(1)) {
         ui.jump_to_category(n);
+    }
+    if let Ok(loc) = std::env::var("RATRES_LOCATIE") {
+        let filters = ui.sidebar_filters.borrow().clone();
+        if let Some(i) = filters.iter().position(|f| matches!(f, Some(Filter::Location(l)) if *l == loc))
+            && let Some(row) = ui.sidebar.row_at_index(i as i32)
+        {
+            ui.sidebar.select_row(Some(&row));
+        }
     }
     if let Ok(q) = std::env::var("RATRES_CAUTA") {
         ui.search.set_text(&q);
@@ -1069,4 +1078,22 @@ fn count_rows(l: &gtk::ListBox) -> i32 {
         n += 1;
     }
     n
+}
+
+/// Miniatura pentru listă: poza decupată pătrat, din mijloc, la 88×88 (44 de pixeli pe ecranele dese).
+/// Se citește direct la mărimea mică, deci și pozele mari de pe telefon se încarcă repede.
+fn thumbnail(path: &std::path::Path) -> Option<gdk::Texture> {
+    use gtk::gdk_pixbuf::{InterpType, Pixbuf};
+    const L: i32 = 88;
+    let (_, w, h) = Pixbuf::file_info(path)?;
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    // latura mică ajunge la L, cealaltă păstrează proporția
+    let (sw, sh) = if w < h { (L, (h as f64 * L as f64 / w as f64).round() as i32) } else { ((w as f64 * L as f64 / h as f64).round() as i32, L) };
+    let pb = Pixbuf::from_file_at_scale(path, sw.max(L), sh.max(L), false).ok()?;
+    let sq = pb.new_subpixbuf((pb.width() - L) / 2, (pb.height() - L) / 2, L, L);
+    let sq = sq.scale_simple(L, L, InterpType::Bilinear).unwrap_or(sq);
+    #[allow(deprecated)]
+    Some(gdk::Texture::for_pixbuf(&sq))
 }
