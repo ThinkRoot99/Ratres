@@ -58,17 +58,39 @@ impl ProductManager {
     }
 
     /// Caută fără diacritice și fără litere mari, în nume, locație, categorie, subcategorie, etichete și note.
-    /// Mai multe cuvinte: lucrul trebuie să le aibă pe toate („ssd cutia 2”).
+    /// Mai multe cuvinte: lucrul trebuie să le aibă pe toate („ddr4 laptop”).
+    /// Numele întreg al unei locații („cutia 2”) înseamnă chiar locația aceea: altfel „2” s-ar potrivi și cu „2 TB”.
     pub fn search(&self, query: &str) -> Vec<Product> {
-        let words: Vec<String> = fold(query).split_whitespace().map(str::to_string).collect();
+        let mut words: Vec<String> = fold(query).split_whitespace().map(str::to_string).collect();
+        let location = self.whole_location_in(&mut words);
         self.products
             .iter()
+            .filter(|p| location.as_ref().is_none_or(|l| fold(p.cutie.trim()).split_whitespace().eq(l.iter().map(String::as_str))))
             .filter(|p| {
                 let all = fold(&format!("{} {} {} {} {} {}", p.produs, p.cutie, p.categorie, p.subcategorie, p.tag_uri.join(" "), p.note));
                 words.iter().all(|w| all.contains(w.as_str()))
             })
             .cloned()
             .collect()
+    }
+
+    /// Caută în cuvintele căutării, unul după altul, numele întreg al unei locații existente de cel puțin două cuvinte
+    /// (cea mai lungă câștigă), îl scoate dintre cuvinte și îl întoarce. O locație dintr-un singur cuvânt („Sertar”)
+    /// rămâne un cuvânt obișnuit, ca „sertar” să găsească în continuare și „Sertăraș” din altă cutie.
+    fn whole_location_in(&self, words: &mut Vec<String>) -> Option<Vec<String>> {
+        let mut best: Option<(usize, Vec<String>)> = None;
+        for p in &self.products {
+            let loc: Vec<String> = fold(p.cutie.trim()).split_whitespace().map(str::to_string).collect();
+            if loc.len() < 2 || loc.len() > words.len() || best.as_ref().is_some_and(|(_, b)| b.len() >= loc.len()) {
+                continue;
+            }
+            if let Some(start) = words.windows(loc.len()).position(|w| w == loc.as_slice()) {
+                best = Some((start, loc));
+            }
+        }
+        let (start, loc) = best?;
+        words.drain(start..start + loc.len());
+        Some(loc)
     }
 
     fn next_id(&self) -> u64 {
@@ -461,6 +483,34 @@ mod tests {
         manager.remove(gone.id);
         manager.restore(gone.clone());
         assert_eq!(manager.find_by_id(gone.id), Some(&gone));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn search_takes_a_whole_location_as_the_location() {
+        let root = temp_dir("search_loc");
+        let mut manager = ProductManager::new(root.join("products.json"));
+        let add = |m: &mut ProductManager, produs: &str, cutie: &str| m.add(Product { produs: produs.into(), cutie: cutie.into(), cantitate: 1, ..Default::default() });
+        add(&mut manager, "RAM DDR4 8 GB", "Cutia 2");
+        add(&mut manager, "Router", "Cutia 2");
+        add(&mut manager, "HDD WD Blue 2 TB", "Cutia 1");
+        add(&mut manager, "SSD 250 GB", "Cutia 1");
+        add(&mut manager, "Cablu HDMI 2 m", "Cutia 3");
+        add(&mut manager, "Mouse", "Cutia 20");
+        let names = |v: Vec<Product>| { let mut n: Vec<String> = v.into_iter().map(|p| p.produs).collect(); n.sort(); n };
+        // „cutia 2” e o locație întreagă: doar ce e în ea, nu și „2 TB”, „250 GB”, „2 m” sau Cutia 20
+        assert_eq!(names(manager.search("cutia 2")), ["RAM DDR4 8 GB", "Router"]);
+        assert_eq!(names(manager.search("Cutia 2")), ["RAM DDR4 8 GB", "Router"]);
+        assert_eq!(names(manager.search("ram cutia 2")), ["RAM DDR4 8 GB"]);
+        assert_eq!(names(manager.search("cutia 2 ram")), ["RAM DDR4 8 GB"]);
+        assert_eq!(names(manager.search("cutia 20")), ["Mouse"]);
+        // fără o locație întreagă, căutarea rămâne cum era
+        assert_eq!(manager.search("cutia").len(), 6);
+        assert_eq!(names(manager.search("2 tb")), ["HDD WD Blue 2 TB"]);
+        assert_eq!(names(manager.search("hdd cutia")), ["HDD WD Blue 2 TB"]);
+        add(&mut manager, "Șurubelniță", "Sertar");
+        add(&mut manager, "Sertăraș cu șuruburi", "Cutia 3");
+        assert_eq!(names(manager.search("sertar")), ["Sertăraș cu șuruburi", "Șurubelniță"]);
         fs::remove_dir_all(&root).unwrap();
     }
 }
