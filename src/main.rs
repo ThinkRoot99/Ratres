@@ -1,4 +1,5 @@
 mod i18n;
+mod integrare;
 mod product;
 mod product_manager;
 mod ui;
@@ -19,6 +20,8 @@ fn main() -> glib::ExitCode {
     // Datele (products.json, images/) se citesc relativ la dosarul lor.
     let _ = std::env::set_current_dir(&data_dir);
 
+    // Ca AppImage, Ratres își pune singur lansatorul în meniul de aplicații.
+    integrare::appimage();
     let app = adw::Application::builder().application_id(if package { APP_ID } else { APP_ID_DEVEL }).build();
     app.connect_startup(|_| gtk::Window::set_default_icon_name(APP_ID));
     app.connect_activate(ui::window::build);

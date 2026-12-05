@@ -2,9 +2,11 @@
 
 All notable changes to Ratres are listed here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Versions before 1.0 are development versions; 1.0 will be the first public release.
+Versions before 1.0 are development versions, usable every day; 1.0 will be the first stable release.
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-05
 
 ### Added
 - **A new window** (libadwaita, following the system's light or dark style): categories and locations on the left, each with its count; the items in the middle, with a small picture, location, category, quantity and state; the selected item's details on the right, edited in place and saved by themselves, without a Save button.
@@ -13,6 +15,7 @@ Versions before 1.0 are development versions; 1.0 will be the first public relea
 - **Keyboard first**: Ctrl+N new item, Ctrl+F search, Enter for the first result, F2 to edit, Esc back to the list, Delete, Ctrl+Z, Ctrl+1…9 for the categories, F10 for the menu and Ctrl+? for all the shortcuts, in a searchable window.
 - **Romanian and English**, following the system's language.
 - **About Ratres**, with the website (ratres.thinkopen.ro) and the support address (ratres@thinkopen.ro).
+- **Packages**: a Flatpak in the [ThinkOpen Flatpak repository](https://flatpak.thinkopen.ro/), with automatic updates, and an AppImage that runs on Debian 13, Ubuntu 24.04, Fedora, openSUSE Leap 16, Arch and newer, and adds itself to the applications menu.
 - **A new icon**: a wooden cabinet with its lower drawer pulled open (the name is "sertar", Romanian for *drawer*, written backwards), plus a symbolic variant.
 
 - **New fields for every item**: category and subcategory, quantity, state (new, used, broken, to repair, to sell) and notes. Older `products.json` files load unchanged; the box becomes the item's location.

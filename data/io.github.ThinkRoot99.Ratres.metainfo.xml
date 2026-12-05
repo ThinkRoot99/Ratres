@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 ThinkRoot -->
+<component type="desktop-application">
+  <id>io.github.ThinkRoot99.Ratres</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>Ratres</name>
+  <summary>Keep track of what you have and where it is</summary>
+  <summary xml:lang="ro">Evidența lucrurilor tale și locul fiecăruia</summary>
+
+  <developer id="site.thinkopen">
+    <name>ThinkRoot</name>
+  </developer>
+
+  <description>
+    <p>Ratres keeps a list of your things, such as computer parts, cables and tools, and tells you which box or shelf each one is in. Your list stays on your computer, in a single file you can copy anywhere.</p>
+    <p xml:lang="ro">Ratres ține lista lucrurilor tale, de exemplu piese de calculator, cabluri și scule, și îți spune în ce cutie sau pe ce raft stă fiecare. Lista rămâne pe calculatorul tău, într-un singur fișier pe care îl poți copia oriunde.</p>
+    <ul>
+      <li>Categories and locations on the left, each with its count</li>
+      <li xml:lang="ro">Categoriile și locațiile în stânga, fiecare cu numărul ei</li>
+      <li>Details edited in place and saved by themselves</li>
+      <li xml:lang="ro">Detaliile se editează pe loc și se salvează singure</li>
+      <li>Quantity, state, tags, notes and a picture for every item</li>
+      <li xml:lang="ro">Cantitate, stare, etichete, note și o poză pentru fiecare lucru</li>
+      <li>Search without diacritics or capital letters, across everything</li>
+      <li xml:lang="ro">Căutare peste tot, fără diacritice și fără litere mari</li>
+      <li>Undo after deleting and full keyboard support</li>
+      <li xml:lang="ro">Anulare după ștergere și folosire completă din tastatură</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.ThinkRoot99.Ratres.desktop</launchable>
+  <provides>
+    <binary>ratres</binary>
+  </provides>
+
+  <url type="homepage">https://ratres.thinkopen.ro/</url>
+  <url type="bugtracker">https://github.com/ThinkRoot99/Ratres/issues</url>
+  <url type="vcs-browser">https://github.com/ThinkRoot99/Ratres</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Your things, by category and location</caption>
+      <image>https://ratres.thinkopen.ro/assets/img/screenshots/lista.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>At night</caption>
+      <image>https://ratres.thinkopen.ro/assets/img/screenshots/lista-noapte.png</image>
+    </screenshot>
+  </screenshots>
+
+  <content_rating type="oars-1.1"/>
+
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>inventory</keyword>
+    <keyword>hardware</keyword>
+    <keyword>boxes</keyword>
+    <keyword>storage</keyword>
+  </keywords>
+
+  <releases>
+    <release version="0.2.0" date="2026-12-05">
+      <description>
+        <p>The first public version: a new window with categories, locations and details edited in place, better search, Undo, full keyboard support, Romanian and English, and packages for Flatpak and AppImage.</p>
+      </description>
+    </release>
+  </releases>
+</component>
