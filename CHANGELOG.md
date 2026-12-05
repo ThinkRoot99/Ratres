@@ -14,9 +14,10 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 - **Print the list** (<kbd>Ctrl</kbd>+<kbd>P</kbd>): what the list shows (everything, a category, a location or the search results), grouped by location, with the category, the state and the quantity. The print window can also save it as a PDF.
 - **Tidy up the list** (☰ menu): locations that look like typos of others ("Curtia 02" next to "Cutia 02") are offered for merging, and items without a category get a suggested one, learned from the items that have one (or, for a new list, from common hardware words). Each change can be undone.
 - Tidy up also finds items whose category is the name of a location (such as "Box 2") and moves it to Location; such categories are no longer used to suggest categories.
-- **Rename a location**: right-click it on the left, or ☰ → Rename the selected location. Typing the name of an existing location merges the two.
+- **A location's name and description** (right-click it on the left, Shift+F2, or ☰ → List → The selected location): a new name renames it, the name of an existing location merges the two. The optional description ("old laptop parts") shows above the list, on the label and in its QR code. It is kept in `locations.json` next to the list, and the archive export carries it.
 - **Box labels with a QR code** (☰ → Print box labels, or right-click a location): eight labels on an A4 page, each with the location's name, a QR code with a short summary of what is inside (kinds of items and pieces) and the same summary in plain text. Any phone camera reads it, without an app and without the internet.
-- The menu has the new commands, and the keyboard shortcuts window lists them.
+- **The menu is grouped by theme**, as in Lanruj: List, Print, Import and export, Window, Help, Quit, and every command shows its key.
+- **Keyboard**: every command has a key (Ctrl+T tidy, Ctrl+Shift+P labels, Ctrl+Shift+E CSV, Ctrl+Shift+J JSON, Shift+F2 location, F9 sidebar, F11 maximize, Shift+F11 full screen, F1 documentation, Ctrl+W, Ctrl+Q); Shift+F10 or the Menu key opens a location's menu on the left. The keyboard shortcuts window lists them all.
 
 ## [0.2.1] - 2026-12-05
 

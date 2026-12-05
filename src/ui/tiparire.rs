@@ -186,8 +186,8 @@ pub fn print(window: &impl IsA<gtk::Window>, title: String, products: Vec<Produc
 
 // ---------- etichetele pentru cutii
 
-/// O etichetă: numele locației și ce e în ea (fel de lucruri, bucăți).
-pub type Label = (String, Vec<(String, u32)>);
+/// O etichetă: numele locației, descrierea ei (poate fi goală) și ce e în ea (fel de lucruri, bucăți).
+pub type Label = (String, String, Vec<(String, u32)>);
 
 const LABEL_COLS: usize = 2;
 const LABEL_ROWS: usize = 4;
@@ -225,7 +225,7 @@ pub fn print_labels(window: &impl IsA<gtk::Window>, labels: Vec<Label>, pdf: Opt
         let cr = ctx.cairo_context();
         let (w, h) = (ctx.width() / LABEL_COLS as f64, ctx.height() / LABEL_ROWS as f64);
         let pad = 14.0;
-        for (k, (name, summary)) in labels.iter().skip(n as usize * per_page).take(per_page).enumerate() {
+        for (k, (name, description, summary)) in labels.iter().skip(n as usize * per_page).take(per_page).enumerate() {
             let x = (k % LABEL_COLS) as f64 * w;
             let y = (k / LABEL_COLS) as f64 * h;
             // conturul, punctat, pentru tăiat
@@ -237,9 +237,13 @@ pub fn print_labels(window: &impl IsA<gtk::Window>, labels: Vec<Label>, pdf: Opt
             cr.set_dash(&[], 0.0);
 
             text(&cr, ctx, name, "Sans Bold 20", x + pad, y + pad - 2.0, w - 2.0 * pad, false, false);
-            let top = y + pad + 34.0;
+            let mut top = y + pad + 34.0;
+            if !description.trim().is_empty() {
+                text(&cr, ctx, description.trim(), "Sans Italic 10", x + pad, top - 6.0, w - 2.0 * pad, false, true);
+                top += 14.0;
+            }
             let qr_size = (h - (top - y) - pad).min(w * 0.46);
-            draw_qr(&cr, &crate::ordine::qr_text(name, summary), x + pad - 6.0, top - 4.0, qr_size);
+            draw_qr(&cr, &crate::ordine::qr_text(name, description, summary), x + pad - 6.0, top - 4.0, qr_size);
             // același rezumat, în clar, lângă cod
             let tx = x + pad + qr_size + 4.0;
             let tw = w - (tx - x) - pad;

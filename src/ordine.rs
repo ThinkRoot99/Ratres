@@ -245,10 +245,13 @@ pub fn location_summary(products: &[Product], location: &str) -> Vec<(String, u3
 /// Cel mult atâtea rânduri în codul QR; restul se adună într-un rând „și încă …”, ca un cod să rămână ușor de citit.
 pub const QR_LINES: usize = 12;
 
-/// Textul din codul QR: numele locației, apoi câte un rând pentru fiecare fel de lucruri. Se citește cu orice telefon,
-/// fără aplicație și fără internet.
-pub fn qr_text(location: &str, summary: &[(String, u32)]) -> String {
+/// Textul din codul QR: numele locației, descrierea ei (dacă are), apoi câte un rând pentru fiecare fel de lucruri.
+/// Se citește cu orice telefon, fără aplicație și fără internet.
+pub fn qr_text(location: &str, description: &str, summary: &[(String, u32)]) -> String {
     let mut lines = vec![location.trim().to_string()];
+    if !description.trim().is_empty() {
+        lines.push(description.trim().to_string());
+    }
     for (k, n) in summary.iter().take(QR_LINES) {
         lines.push(format!("{k} ({n})"));
     }
@@ -333,6 +336,7 @@ mod tests {
         l[0].cantitate = 3;
         let s = location_summary(&l, "Cutia 1");
         assert_eq!(s, [("HDD-uri".to_string(), 4), ("Cabluri".to_string(), 1)]);
-        assert_eq!(qr_text("Cutia 1", &s), "Cutia 1\nHDD-uri (4)\nCabluri (1)");
+        assert_eq!(qr_text("Cutia 1", "", &s), "Cutia 1\nHDD-uri (4)\nCabluri (1)");
+        assert_eq!(qr_text("Cutia 1", " piese vechi ", &s[..1]), "Cutia 1\npiese vechi\nHDD-uri (4)");
     }
 }

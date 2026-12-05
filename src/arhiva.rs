@@ -144,9 +144,12 @@ fn read_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, ImportError> {
 // ---------- exportul
 
 /// Face arhiva: products.json și pozele folosite. Întoarce câte lucruri au intrat.
-pub fn export_archive(base: &Path, products: &[Product], dest: &Path) -> io::Result<usize> {
+pub fn export_archive(base: &Path, products: &[Product], descriptions: &std::collections::BTreeMap<String, String>, dest: &Path) -> io::Result<usize> {
     let json = serde_json::to_vec_pretty(products).map_err(io::Error::other)?;
     let mut files = vec![("products.json".to_string(), json)];
+    if !descriptions.is_empty() {
+        files.push((crate::locatii::FILE.to_string(), crate::locatii::to_json(descriptions)));
+    }
     let mut seen = std::collections::HashSet::new();
     for p in products {
         if let Some(rel) = p.cale_imagine.as_deref().filter(|r| r.starts_with("images/") && !r.contains(".."))
@@ -216,6 +219,26 @@ pub enum ImportError {
 
 /// Citește lucrurile dintr-o arhivă Ratres sau dintr-un products.json și le pune pozele în images_dir.
 /// Lucrurile întoarse n-au id (îl dă ProductManager la adăugare).
+/// Descrierile locațiilor dintr-o arhivă Ratres (locations.json lângă products.json), sau din locations.json de
+/// lângă un products.json importat. Lipsesc la tabele și la listele fără ele.
+pub fn import_descriptions(src: &Path) -> std::collections::BTreeMap<String, String> {
+    let Ok(bytes) = fs::read(src) else { return Default::default() };
+    if bytes.starts_with(b"PK") {
+        let Ok(files) = read_zip(&bytes) else { return Default::default() };
+        let list = files.iter().filter(|(n, _)| n == "products.json" || n.ends_with("/products.json")).min_by_key(|(n, _)| n.matches('/').count());
+        let Some((list, _)) = list else { return Default::default() };
+        let want = format!("{}{}", &list[..list.len() - "products.json".len()], crate::locatii::FILE);
+        return files.iter().find(|(n, _)| *n == want).map(|(_, b)| crate::locatii::parse(b)).unwrap_or_default();
+    }
+    if src.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+        let side = src.with_file_name(crate::locatii::FILE);
+        if side != src {
+            return fs::read(side).map(|b| crate::locatii::parse(&b)).unwrap_or_default();
+        }
+    }
+    Default::default()
+}
+
 pub fn import(src: &Path, images_dir: &Path) -> Result<Vec<Product>, ImportError> {
     let bytes = fs::read(src).map_err(|_| ImportError::Io)?;
     if bytes.starts_with(b"PK") {
@@ -396,7 +419,9 @@ mod tests {
         fs::write(a.join("images/ssd.png"), b"poza ssd").unwrap();
         let list = vec![item("SSD", "Cutia 1", Some("images/ssd.png")), item("Cablu „HDMI”", "Sertar", None)];
         let zip = a.join("lista.zip");
-        assert_eq!(export_archive(&a, &list, &zip).unwrap(), 2);
+        let descs = std::collections::BTreeMap::from([("Cutia 1".to_string(), "piese vechi".to_string())]);
+        assert_eq!(export_archive(&a, &list, &descs, &zip).unwrap(), 2);
+        assert_eq!(import_descriptions(&zip), descs);
 
         let b = temp_dir("intors");
         fs::create_dir_all(b.join("images")).unwrap();
