@@ -2,7 +2,7 @@
 //! categoriile sugerate pentru lucrurile fără categorie și rezumatul unei locații, pentru eticheta cu cod QR.
 
 use crate::i18n::t;
-use crate::product::{Product, fold};
+use crate::product::{Product, fold, subcategories};
 
 /// Distanța de editare (inserări, ștergeri, înlocuiri) între două texte.
 fn distance(a: &str, b: &str) -> usize {
@@ -228,14 +228,16 @@ pub fn category_suggestions(products: &[Product]) -> Vec<Suggestion> {
 pub fn location_summary(products: &[Product], location: &str) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = Vec::new();
     for p in products.iter().filter(|p| fold(p.cutie.trim()) == fold(location.trim())) {
-        let key = match (p.subcategorie.trim(), p.categorie.trim()) {
-            ("", "") => t("Altele", "Other").to_string(),
-            ("", c) => c.to_string(),
-            (s, _) => s.to_string(),
-        };
-        match out.iter_mut().find(|(k, _)| fold(k) == fold(&key)) {
-            Some(e) => e.1 += p.cantitate.max(1),
-            None => out.push((key, p.cantitate.max(1))),
+        // un lucru cu mai multe subcategorii se numără la fiecare dintre ele
+        let mut keys = subcategories(&p.subcategorie);
+        if keys.is_empty() {
+            keys.push(if p.categorie.trim().is_empty() { t("Altele", "Other").to_string() } else { p.categorie.trim().to_string() });
+        }
+        for key in keys {
+            match out.iter_mut().find(|(k, _)| fold(k) == fold(&key)) {
+                Some(e) => e.1 += p.cantitate.max(1),
+                None => out.push((key, p.cantitate.max(1))),
+            }
         }
     }
     out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| fold(&a.0).cmp(&fold(&b.0))));
@@ -321,6 +323,12 @@ mod tests {
         // „Cutia 02” nu e propusă drept categorie pentru alt SSD; rămân termenii obișnuiți
         let s = category_suggestions(&l);
         assert_eq!(s.iter().find(|x| x.id == 4).map(|x| x.category.as_str()), Some(t("Componente", "Components")));
+    }
+
+    #[test]
+    fn an_item_with_several_subcategories_counts_under_each() {
+        let l = vec![p(1, "SSD NVMe", "Cutia 1", "Componente", "SSD-uri, NVMe"), p(2, "SSD SATA", "Cutia 1", "Componente", "SSD-uri")];
+        assert_eq!(location_summary(&l, "Cutia 1"), [("SSD-uri".to_string(), 2), ("NVMe".to_string(), 1)]);
     }
 
     #[test]

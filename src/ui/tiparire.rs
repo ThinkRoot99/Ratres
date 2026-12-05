@@ -150,7 +150,8 @@ pub fn print(window: &impl IsA<gtk::Window>, title: String, products: Vec<Produc
                         y += H_LOCATION - 8.0;
                     }
                     Line::Item(p) => {
-                        let cat = match (p.categorie.trim(), p.subcategorie.trim()) {
+                        let subs = crate::product::subcategories(&p.subcategorie).join(", ");
+                        let cat = match (p.categorie.trim(), subs.as_str()) {
                             ("", _) => String::new(),
                             (c, "") => c.to_string(),
                             (c, s) => format!("{c} › {s}"),

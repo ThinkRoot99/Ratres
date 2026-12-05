@@ -2,7 +2,7 @@
 //! editabile pe loc și salvate singure. Totul merge și din tastatură.
 
 use crate::i18n::{quote, ro, t};
-use crate::product::{STARI, Product, fold};
+use crate::product::{STARI, Product, fold, subcategories};
 use crate::product_manager::{ProductManager, copy_image_to_app_folder, delete_orphaned_image};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -108,37 +108,36 @@ pub fn build(app: &adw::Application) {
         m
     };
     let menu = gio::Menu::new();
-    let first = section(&[(t("Caută în listă", "Search the list"), "win.search"), (t("Lucru nou", "New item"), "win.new")]);
-    first.append_submenu(Some(t("Lista", "List")), &section(&[
-        (t("Pune ordine în listă…", "Tidy up the list…"), "win.tidy"),
-        (t("Locația aleasă…", "The selected location…"), "win.edit-location"),
-        (t("Anulează ștergerea", "Undo the deletion"), "win.undo"),
+    let first = section(&[(t("Caută un lucru", "Search for an item"), "win.search"), (t("Adaugă un lucru nou", "Add a new item"), "win.new")]);
+    first.append_submenu(Some(t("Ordine și locații", "Tidying and locations")), &section(&[
+        (t("Găsește greșeli și sugerează categorii…", "Find mistakes and suggest categories…"), "win.tidy"),
+        (t("Numele și descrierea locației alese…", "Name and description of the selected location…"), "win.edit-location"),
+        (t("Adu înapoi ultimul lucru șters", "Bring back the last deleted item"), "win.undo"),
     ]));
     first.append_submenu(Some(t("Tipărește", "Print")), &section(&[
-        (t("Lista…", "The list…"), "win.print"),
-        (t("Etichete pentru cutii…", "Box labels…"), "win.print-labels"),
+        (t("Lucrurile afișate acum în listă…", "The items the list shows now…"), "win.print"),
+        (t("Etichete cu cod QR pentru cutii și locații…", "QR code labels for boxes and locations…"), "win.print-labels"),
     ]));
     first.append_submenu(Some(t("Importă și exportă", "Import and export")), &section(&[
-        (t("Importă o listă…", "Import a list…"), "win.import"),
-        (t("Exportă lista, cu pozele…", "Export the list, with pictures…"), "win.export"),
-        (t("Exportă ca tabel (CSV)…", "Export as a spreadsheet (CSV)…"), "win.export-csv"),
-        (t("Exportă ca listă (JSON)…", "Export as a list (JSON)…"), "win.export-json"),
+        (t("Importă lucruri dintr-un fișier (ZIP, JSON, CSV)…", "Import items from a file (ZIP, JSON, CSV)…"), "win.import"),
+        (t("Exportă toată lista, cu poze (ZIP)…", "Export the whole list, with pictures (ZIP)…"), "win.export"),
+        (t("Exportă ca tabel pentru LibreOffice sau Excel (CSV)…", "Export as a table for LibreOffice or Excel (CSV)…"), "win.export-csv"),
+        (t("Exportă datele pentru alte programe (JSON)…", "Export the data for other programs (JSON)…"), "win.export-json"),
     ]));
     first.append_submenu(Some(t("Fereastra", "Window")), &section(&[
-        (t("Ecran complet", "Full screen"), "win.fullscreen"),
-        (t("Ascunde sau arată bara din stânga", "Hide or show the sidebar"), "win.sidebar"),
+        (t("Ascunde sau arată coloana cu categorii și locații", "Hide or show the categories and locations column"), "win.sidebar"),
         (t("Mărește sau micșorează fereastra", "Maximize or restore the window"), "win.maximize"),
-        (t("Închide fereastra", "Close Window"), "window.close"),
+        (t("Ecran complet", "Full screen"), "win.fullscreen"),
     ]));
     menu.append_section(None, &first);
     let second = gio::Menu::new();
     second.append_submenu(Some(t("Ajutor", "Help")), &section(&[
-        (t("Documentația", "Documentation"), "win.help"),
+        (t("Documentația (pe site)", "Documentation (on the website)"), "win.help"),
         (t("Scurtături de taste", "Keyboard Shortcuts"), "win.shortcuts"),
         (t("Despre Ratres", "About Ratres"), "win.about"),
     ]));
     menu.append_section(None, &second);
-    menu.append_section(None, &section(&[(t("Ieșire", "Quit"), "win.quit")]));
+    menu.append_section(None, &section(&[(t("Închide Ratres", "Quit Ratres"), "win.quit")]));
     let menu_button = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
         .menu_model(&menu)
@@ -208,7 +207,7 @@ pub fn build(app: &adw::Application) {
 
     let d_name = adw::EntryRow::builder().title(t("Nume", "Name")).build();
     let d_category = adw::EntryRow::builder().title(t("Categorie", "Category")).build();
-    let d_sub = adw::EntryRow::builder().title(t("Subcategorie", "Subcategory")).build();
+    let d_sub = adw::EntryRow::builder().title(t("Subcategorii, despărțite prin virgulă", "Subcategories, separated by commas")).build();
     let d_location = adw::EntryRow::builder().title(t("Locație", "Location")).build();
     let d_quantity = adw::SpinRow::with_range(1.0, 99999.0, 1.0);
     d_quantity.set_title(t("Cantitate", "Quantity"));
@@ -351,7 +350,14 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
     let action = |name: &str, f: Rc<dyn Fn(&Rc<Ui>)>| {
         let a = gio::SimpleAction::new(name, None);
         let weak = Rc::downgrade(ui);
+        #[cfg(debug_assertions)]
+        let traced = name.to_string();
         a.connect_activate(move |_, _| {
+            // doar la dezvoltare: RATRES_URMA=1 spune fiecare comandă pornită, pentru probele cu taste adevărate
+            #[cfg(debug_assertions)]
+            if std::env::var_os("RATRES_URMA").is_some() {
+                eprintln!("ACTIUNE {traced}");
+            }
             if let Some(ui) = weak.upgrade() {
                 f(&ui);
             }
@@ -410,7 +416,6 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
         app.set_accels_for_action("win.fullscreen", &["<Shift>F11"]);
         app.set_accels_for_action("win.help", &["F1"]);
         app.set_accels_for_action("win.quit", &["<Control>q"]);
-        app.set_accels_for_action("window.close", &["<Control>w"]);
         app.set_accels_for_action("win.new", &["<Control>n"]);
         app.set_accels_for_action("win.undo", &["<Control>z"]);
         app.set_accels_for_action("win.search", &["<Control>f"]);
@@ -566,6 +571,11 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
     let weak = Rc::downgrade(ui);
     keys.connect_key_pressed(move |_, key, _, mods| {
         let Some(ui) = weak.upgrade() else { return glib::Propagation::Proceed };
+        #[cfg(debug_assertions)]
+        if std::env::var_os("RATRES_URMA").is_some() {
+            let f = gtk::prelude::GtkWindowExt::focus(&ui.window);
+            eprintln!("TASTA {} {mods:?} focus={:?}", key.name().unwrap_or_default(), f.map(|w| format!("{} {}", w.type_().name(), w.widget_name())));
+        }
         let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
         let in_list = gtk::prelude::GtkWindowExt::focus(&ui.window).is_some_and(|f| f.is_ancestor(&ui.list) || f == *ui.list.upcast_ref::<gtk::Widget>());
         match key {
@@ -623,11 +633,10 @@ impl Ui {
                 }
             };
             cats[i].2 += 1;
-            let s = p.subcategorie.trim();
-            if !s.is_empty() {
-                match cats[i].1.iter().position(|(x, _)| fold(x) == fold(s)) {
+            for s in subcategories(&p.subcategorie) {
+                match cats[i].1.iter().position(|(x, _)| fold(x) == fold(&s)) {
                     Some(j) => cats[i].1[j].1 += 1,
-                    None => cats[i].1.push((s.to_string(), 1)),
+                    None => cats[i].1.push((s, 1)),
                 }
             }
         }
@@ -726,7 +735,7 @@ impl Ui {
                     Filter::All => true,
                     Filter::NoCategory => p.categorie.trim().is_empty(),
                     Filter::Category(c) => fold(p.categorie.trim()) == fold(c),
-                    Filter::Sub(c, s) => fold(p.categorie.trim()) == fold(c) && fold(p.subcategorie.trim()) == fold(s),
+                    Filter::Sub(c, s) => fold(p.categorie.trim()) == fold(c) && subcategories(&p.subcategorie).iter().any(|x| fold(x) == fold(s)),
                     Filter::Location(l) => fold(p.cutie.trim()) == fold(l),
                 })
                 .cloned()
@@ -817,7 +826,8 @@ impl Ui {
         if !p.cutie.trim().is_empty() {
             sub.push(p.cutie.trim().to_string());
         }
-        match (p.categorie.trim(), p.subcategorie.trim()) {
+        let subs = subcategories(&p.subcategorie).join(", ");
+        match (p.categorie.trim(), subs.as_str()) {
             ("", _) => {}
             (c, "") => sub.push(c.to_string()),
             (c, s) => sub.push(format!("{c} › {s}")),
@@ -914,7 +924,7 @@ impl Ui {
             tag_uri: tags,
             cale_imagine: old.cale_imagine.clone(),
             categorie: self.d_category.text().trim().to_string(),
-            subcategorie: self.d_sub.text().trim().to_string(),
+            subcategorie: subcategories(&self.d_sub.text()).join(", "),
             cantitate: self.d_quantity.value().round().max(1.0) as u32,
             stare: STARI.get(self.d_state.selected() as usize).map(|s| s.0.to_string()).unwrap_or_default(),
             note: b.text(&b.start_iter(), &b.end_iter(), false).trim_end().to_string(),
@@ -952,7 +962,10 @@ impl Ui {
 
     fn delete_selected(self: &Rc<Self>) {
         self.flush_save();
-        let Some(p) = self.current() else { return };
+        let Some(p) = self.current() else {
+            self.toast(t("Alege întâi lucrul pe care vrei să-l ștergi.", "First pick the item you want to delete."));
+            return;
+        };
         // rândul de dedesubt (sau de deasupra) devine cel ales
         let next = self.list.selected_row().and_then(|r| self.list.row_at_index(r.index() + 1).or_else(|| if r.index() > 0 { self.list.row_at_index(r.index() - 1) } else { None }));
         let next_id = next.and_then(|r| r.widget_name().parse::<u64>().ok());
@@ -976,7 +989,10 @@ impl Ui {
     }
 
     fn undo(self: &Rc<Self>) {
-        let Some(p) = self.last_deleted.borrow_mut().take() else { return };
+        let Some(p) = self.last_deleted.borrow_mut().take() else {
+            self.toast(t("Nu e niciun lucru șters de adus înapoi.", "There is no deleted item to bring back."));
+            return;
+        };
         let id = p.id;
         self.manager.borrow_mut().restore(p);
         self.selected.set(Some(id));
@@ -1246,12 +1262,8 @@ impl Ui {
         }
     }
 
-    /// „Redenumește locația aleasă” merge doar când e aleasă o locație.
-    fn update_location_actions(&self) {
-        if let Some(a) = self.window.lookup_action("edit-location").and_then(|a| a.downcast::<gio::SimpleAction>().ok()) {
-            a.set_enabled(self.chosen_location().is_some());
-        }
-    }
+    /// Comenzile rămân mereu active: când n-au pe ce lucra, spun ce trebuie făcut întâi, în loc să pară stricate.
+    fn update_location_actions(&self) {}
 
     /// Ține minte lista de dinainte de o schimbare mare (import, unire, categorii), ca Anulează s-o aducă înapoi.
     fn remember_before(&self) {
@@ -1302,7 +1314,13 @@ impl Ui {
     /// Descrierea apare pe etichetă și în codul QR, deasupra rezumatului.
     fn edit_location(self: &Rc<Self>) {
         self.flush_save();
-        let Some(old) = self.chosen_location() else { return };
+        let Some(old) = self.chosen_location() else {
+            self.toast(t(
+                "Alege întâi o locație în stânga, sub „Locații”, apoi deschide din nou comanda (sau clic dreapta pe locație).",
+                "First pick a location on the left, under Locations, then open the command again (or right-click the location).",
+            ));
+            return;
+        };
         let old_description = self.descriptions.borrow().get(&old).unwrap_or_default().to_string();
         let name = adw::EntryRow::builder().title(t("Nume", "Name")).text(old.as_str()).activates_default(true).build();
         let description = adw::EntryRow::builder()
@@ -1562,7 +1580,7 @@ impl Ui {
                     (t("Înapoi în listă", "Back to the list"), "Escape"),
                     (t("Prin listă", "Through the list"), "Up Down"),
                     (t("Șterge lucrul ales (din listă)", "Delete the selected item (from the list)"), "Delete"),
-                    (t("Anulează ștergerea", "Undo the deletion"), "<Control>z"),
+                    (t("Adu înapoi ultimul lucru șters", "Bring back the last deleted item"), "<Control>z"),
                 ],
             ),
             (
@@ -1578,9 +1596,9 @@ impl Ui {
             (
                 t("Lista", "The list"),
                 &[
-                    (t("Pune ordine în listă", "Tidy up the list"), "<Control>t"),
-                    (t("Tipărește ce se vede în listă", "Print what the list shows"), "<Control>p"),
-                    (t("Tipărește etichete pentru cutii", "Print box labels"), "<Control><Shift>p"),
+                    (t("Găsește greșeli și sugerează categorii", "Find mistakes and suggest categories"), "<Control>t"),
+                    (t("Tipărește lucrurile afișate acum în listă", "Print the items the list shows now"), "<Control>p"),
+                    (t("Tipărește etichete cu cod QR", "Print QR code labels"), "<Control><Shift>p"),
                     (t("Importă o listă", "Import a list"), "<Control>o"),
                     (t("Exportă lista, cu pozele", "Export the list, with pictures"), "<Control>e"),
                     (t("Exportă ca tabel (CSV)", "Export as a spreadsheet (CSV)"), "<Control><Shift>e"),
@@ -1591,13 +1609,12 @@ impl Ui {
                 t("Fereastra", "Window"),
                 &[
                     (t("Meniul", "Menu"), "F10"),
-                    (t("Ascunde sau arată bara din stânga", "Hide or show the sidebar"), "F9"),
+                    (t("Ascunde sau arată coloana cu categorii și locații", "Hide or show the categories and locations column"), "F9"),
                     (t("Mărește sau micșorează fereastra", "Maximize or restore the window"), "F11"),
                     (t("Ecran complet", "Full screen"), "<Shift>F11"),
                     (t("Documentația", "Documentation"), "F1"),
                     (t("Scurtăturile de taste", "Keyboard shortcuts"), "<Control>question"),
-                    (t("Închide fereastra", "Close the window"), "<Control>w"),
-                    (t("Ieșire", "Quit"), "<Control>q"),
+                    (t("Închide Ratres", "Quit Ratres"), "<Control>q"),
                 ],
             ),
         ];
@@ -1713,7 +1730,8 @@ fn probe(ui: &Rc<Ui>) {
         gtk::prelude::WidgetExt::activate_action(&ui.window, &format!("win.{name}"), None).ok();
     }
     let w = ui.window.clone();
-    glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
+    let wait = std::env::var("RATRES_ASTEAPTA").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(1500);
+    glib::timeout_add_local_once(std::time::Duration::from_millis(wait), move || {
         let (width, height) = (w.width(), w.height());
         // RATRES_SCARA=2: captura de două ori mai mare, pentru ecranele dese (site, magazinele de aplicații)
         let scale = std::env::var("RATRES_SCARA").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);

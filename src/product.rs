@@ -54,6 +54,18 @@ impl Product {
 }
 
 /// Textul fără diacritice și cu litere mici, pentru căutare („sertar” găsește „Sertăraș”).
+/// Subcategoriile unui lucru: în câmp pot fi mai multe, despărțite prin virgulă („SSD-uri, NVMe”).
+/// Fără spații în plus, fără goluri și fără repetări (nici cu altă scriere).
+pub fn subcategories(s: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for part in s.split(',').map(str::trim).filter(|x| !x.is_empty()) {
+        if !out.iter().any(|o| fold(o) == fold(part)) {
+            out.push(part.to_string());
+        }
+    }
+    out
+}
+
 pub fn fold(s: &str) -> String {
     s.chars()
         .flat_map(|c| c.to_lowercase())
