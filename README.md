@@ -6,7 +6,19 @@ The name is "sertar" (Romanian for *drawer*) written backwards.
 
 Ratres is built by Claude, the AI made by Anthropic, and tested by ThinkRoot. It is a [ThinkOpen](https://thinkopen.ro) project.
 
-> **Status:** Ratres grew out of RootStock (and, before it, ProductApp in Java). Version 0.2.0 is the first public one; import, export, printing and labels for your boxes come next.
+> **Status:** Ratres grew out of RootStock (and, before it, ProductApp in Java). Version 0.2.0 was the first public one; 0.3.0 adds import and export (ZIP with pictures, CSV, JSON), printing the list, QR code labels for your boxes, and tools that keep categories and locations in order.
+
+## What it does
+
+- **Every item** with its name, category and subcategories, location, quantity, state, tags, notes and a picture.
+- **Search** as you type, with or without diacritics; the whole name of a location ("box 2") shows only what is in it.
+- **Import and export**: the whole list with pictures (ZIP), a table for LibreOffice or Excel (CSV), the data for other programs (JSON). Import also takes a table made by hand or a list from RootStock.
+- **Print** what the list shows, grouped by location, or **QR code labels** for your boxes: any phone camera reads them, without an app and without the internet.
+- **Order with less work**: typos in location names, suggested categories, renaming and merging categories, subcategories and locations. Every big change can be undone.
+- **Keyboard first**: every command has a key; the shortcuts window (<kbd>Ctrl</kbd>+<kbd>?</kbd>) lists them all.
+- Romanian and English, following your system language.
+
+The full guide, with the format of every import file, is in the [documentation](https://ratres.thinkopen.ro/docs.html).
 
 ## Installing
 
@@ -30,7 +42,7 @@ flatpak install https://flatpak.thinkopen.ro/io.github.ThinkRoot99.Ratres.flatpa
 
 The ThinkOpen repository is added by itself, as `thinkopen`, if you do not have it already from Lanruj. Where GNOME Software or Discover is installed, opening the [install file](https://flatpak.thinkopen.ro/io.github.ThinkRoot99.Ratres.flatpakref) and pressing Install does the same. **Updates** arrive by themselves, with your other apps.
 
-**Without the repository**, the `ratres.flatpak` file from the releases page installs with `flatpak install --user ratres.flatpak`; it links itself to the repository, so it gets updates too.
+**From the releases page**, the `io.github.ThinkRoot99.Ratres.flatpakref` file does the same: open it in GNOME Software or Discover, or run `flatpak install --user io.github.ThinkRoot99.Ratres.flatpakref`. It installs from the ThinkOpen repository, so updates arrive by themselves.
 
 ### AppImage
 
@@ -69,11 +81,14 @@ flatpak uninstall --unused
 Everything is in `~/.ratres`:
 
 - `products.json`: every item, saved after each change, written safely (a new file replaces the old one only when it is complete) with a backup, `products.json.bak`;
+- `locations.json`: the descriptions you wrote for your locations, if any;
 - `images/`: the pictures of your items, copied here so the folder stays complete when you move it.
+
+To back up your list or move it to another computer, copy the whole folder, or use **Export the whole list, with pictures (ZIP)** from the menu.
 
 ## Building from source
 
-You need Rust (1.88 or newer) and GTK 4.14 or newer, with its development files.
+You need Rust (1.88 or newer), GTK 4.18 and libadwaita 1.8 or newer, with their development files.
 
 ```
 cargo build --release
