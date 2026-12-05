@@ -19,6 +19,13 @@ enum Filter {
     Location(String),
 }
 
+#[derive(Clone, Copy)]
+enum Export {
+    Archive,
+    Csv,
+    Json,
+}
+
 pub struct Ui {
     window: adw::ApplicationWindow,
     manager: RefCell<ProductManager>,
@@ -92,6 +99,7 @@ pub fn build(app: &adw::Application) {
     fisiere.append(Some(t("Importă o listă…", "Import a list…")), Some("win.import"));
     fisiere.append(Some(t("Exportă lista, cu pozele…", "Export the list, with pictures…")), Some("win.export"));
     fisiere.append(Some(t("Exportă ca tabel (CSV)…", "Export as a spreadsheet (CSV)…")), Some("win.export-csv"));
+    fisiere.append(Some(t("Exportă ca listă (JSON)…", "Export as a list (JSON)…")), Some("win.export-json"));
     menu.append_section(None, &fisiere);
     let sec = gio::Menu::new();
     sec.append(Some(t("Scurtături de taste", "Keyboard shortcuts")), Some("win.shortcuts"));
@@ -320,8 +328,9 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
     action("about", Rc::new(|ui| ui.show_about()));
     action("print", Rc::new(|ui| ui.print()));
     action("import", Rc::new(|ui| ui.import()));
-    action("export", Rc::new(|ui| ui.export(false)));
-    action("export-csv", Rc::new(|ui| ui.export(true)));
+    action("export", Rc::new(|ui| ui.export(Export::Archive)));
+    action("export-csv", Rc::new(|ui| ui.export(Export::Csv)));
+    action("export-json", Rc::new(|ui| ui.export(Export::Json)));
     action("undo-import", Rc::new(|ui| ui.undo_import()));
     if let Some(app) = w.application() {
         app.set_accels_for_action("win.print", &["<Control>p"]);
@@ -945,16 +954,21 @@ impl Ui {
     }
 
     /// Exportă toată lista: arhiva cu pozele sau tabelul CSV.
-    fn export(self: &Rc<Self>, csv: bool) {
+    fn export(self: &Rc<Self>, kind: Export) {
         self.flush_save();
         if self.manager.borrow().products().is_empty() {
             self.toast(t("Lista e goală, nu e nimic de exportat.", "The list is empty, there is nothing to export."));
             return;
         }
         let date = glib::DateTime::now_local().ok().and_then(|d| d.format("%Y-%m-%d").ok()).map(|s| s.to_string()).unwrap_or_default();
-        let name = format!("ratres-{date}.{}", if csv { "csv" } else { "zip" });
+        let (ext, title) = match kind {
+            Export::Archive => ("zip", t("Exportă lista, cu pozele", "Export the list, with pictures")),
+            Export::Csv => ("csv", t("Exportă ca tabel", "Export as a spreadsheet")),
+            Export::Json => ("json", t("Exportă ca listă JSON", "Export as a JSON list")),
+        };
+        let name = format!("ratres-{date}.{ext}");
         let dialog = gtk::FileDialog::builder()
-            .title(if csv { t("Exportă ca tabel", "Export as a spreadsheet") } else { t("Exportă lista", "Export the list") })
+            .title(title)
             .initial_name(name)
             .modal(true)
             .build();
@@ -964,11 +978,13 @@ impl Ui {
             let Some(path) = file.path() else { return };
             let mut products = ui.manager.borrow().products().to_vec();
             let n = products.len();
-            let ok = if csv {
-                products.sort_by_key(|p| (fold(&p.cutie), fold(&p.categorie), fold(&p.subcategorie), fold(&p.produs)));
-                std::fs::write(&path, crate::arhiva::csv(&products, ro())).is_ok()
-            } else {
-                crate::arhiva::export_archive(&ui.base, &products, &path).is_ok()
+            let ok = match kind {
+                Export::Csv => {
+                    products.sort_by_key(|p| (fold(&p.cutie), fold(&p.categorie), fold(&p.subcategorie), fold(&p.produs)));
+                    std::fs::write(&path, crate::arhiva::csv(&products, ro())).is_ok()
+                }
+                Export::Json => crate::arhiva::json(&products).is_ok_and(|j| std::fs::write(&path, j).is_ok()),
+                Export::Archive => crate::arhiva::export_archive(&ui.base, &products, &path).is_ok(),
             };
             let file_name = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
             if ok {

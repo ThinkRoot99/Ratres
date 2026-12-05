@@ -160,6 +160,12 @@ pub fn export_archive(base: &Path, products: &[Product], dest: &Path) -> io::Res
     Ok(products.len())
 }
 
+/// Lista ca JSON, la fel ca products.json din ~/.ratres: fără poze, dar cu căile lor, ca un dosar images/ pus
+/// lângă fișier să le aducă înapoi la import.
+pub fn json(products: &[Product]) -> serde_json::Result<String> {
+    serde_json::to_string_pretty(products)
+}
+
 fn csv_field(s: &str) -> String {
     format!("\"{}\"", s.replace('"', "\"\""))
 }
@@ -489,6 +495,15 @@ Samsung 870 EVO 1 TB SSD,Box 1
             assert_eq!(got.len(), *n, "{file}");
             assert!(got.iter().all(|p| !p.produs.is_empty() && !p.cutie.is_empty()), "{file}");
         }
+    }
+
+    #[test]
+    fn exported_json_imports_back() {
+        let a = temp_dir("json_dus_intors");
+        let mut p = item("SSD", "Cutia 1", None);
+        p.id = 0;
+        fs::write(a.join("l.json"), json(std::slice::from_ref(&p)).unwrap()).unwrap();
+        assert_eq!(import(&a.join("l.json"), &a.join("images")).unwrap(), vec![p]);
     }
 
     #[test]

@@ -9,6 +9,7 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 ### Added
 - **Export the list, with pictures** (<kbd>Ctrl</kbd>+<kbd>E</kbd>): one ordinary ZIP archive with the whole list and the pictures it uses. Keep it as a backup or take it to another computer.
 - **Export as a spreadsheet (CSV)**: the whole list, grouped by location, for LibreOffice or Excel.
+- **Export as a list (JSON)**: the whole list, without pictures, in the same form as the `products.json` Ratres keeps it in, for other programs.
 - **Import a list** (<kbd>Ctrl</kbd>+<kbd>O</kbd>): an archive made by Ratres, a `products.json` with its `images` folder (such as a list from RootStock), or a CSV spreadsheet, exported by Ratres or made by hand. The spreadsheet's columns are recognised by name, in English or Romanian, in any order; only "Name" is required. In a `products.json`, too, only the name (`produs`) is required now. The docs show the exact format of each file, with examples. When you already have items, Ratres asks whether to add the imported ones or to replace your list; either way, you can undo right after.
 - **Print the list** (<kbd>Ctrl</kbd>+<kbd>P</kbd>): what the list shows (everything, a category, a location or the search results), grouped by location, with the category, the state and the quantity. The print window can also save it as a PDF.
 - The menu has the new commands, and the keyboard shortcuts window lists them.
