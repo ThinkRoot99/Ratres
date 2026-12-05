@@ -1,6 +1,7 @@
 mod arhiva;
 mod i18n;
 mod integrare;
+mod ordine;
 mod product;
 mod product_manager;
 mod ui;

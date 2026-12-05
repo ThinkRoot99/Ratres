@@ -94,7 +94,12 @@ pub fn build(app: &adw::Application) {
     let menu = gio::Menu::new();
     let lista = gio::Menu::new();
     lista.append(Some(t("Tipărește lista…", "Print the list…")), Some("win.print"));
+    lista.append(Some(t("Tipărește etichete pentru cutii…", "Print box labels…")), Some("win.print-labels"));
     menu.append_section(None, &lista);
+    let ordine = gio::Menu::new();
+    ordine.append(Some(t("Pune ordine în listă…", "Tidy up the list…")), Some("win.tidy"));
+    ordine.append(Some(t("Redenumește locația aleasă…", "Rename the selected location…")), Some("win.rename-location"));
+    menu.append_section(None, &ordine);
     let fisiere = gio::Menu::new();
     fisiere.append(Some(t("Importă o listă…", "Import a list…")), Some("win.import"));
     fisiere.append(Some(t("Exportă lista, cu pozele…", "Export the list, with pictures…")), Some("win.export"));
@@ -332,6 +337,10 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
     action("export-csv", Rc::new(|ui| ui.export(Export::Csv)));
     action("export-json", Rc::new(|ui| ui.export(Export::Json)));
     action("undo-import", Rc::new(|ui| ui.undo_import()));
+    action("print-labels", Rc::new(|ui| ui.print_labels()));
+    action("tidy", Rc::new(|ui| ui.show_tidy()));
+    action("rename-location", Rc::new(|ui| ui.rename_location()));
+    ui.update_location_actions();
     if let Some(app) = w.application() {
         app.set_accels_for_action("win.print", &["<Control>p"]);
         app.set_accels_for_action("win.import", &["<Control>o"]);
@@ -341,6 +350,33 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
         app.set_accels_for_action("win.search", &["<Control>f"]);
         app.set_accels_for_action("win.shortcuts", &["<Control>question", "<Control>slash"]);
     }
+
+    // clic dreapta pe o locație: redenumește sau tipărește-i eticheta
+    let right = gtk::GestureClick::builder().button(3).build();
+    let weak = Rc::downgrade(ui);
+    right.connect_pressed(move |g, _, x, y| {
+        let Some(ui) = weak.upgrade() else { return };
+        let Some(row) = ui.sidebar.row_at_y(y as i32) else { return };
+        let is_location = matches!(ui.sidebar_filters.borrow().get(row.index() as usize), Some(Some(Filter::Location(_))));
+        if !is_location {
+            return;
+        }
+        g.set_state(gtk::EventSequenceState::Claimed);
+        ui.sidebar.select_row(Some(&row));
+        let model = gio::Menu::new();
+        model.append(Some(t("Redenumește locația…", "Rename the location…")), Some("win.rename-location"));
+        model.append(Some(t("Tipărește eticheta…", "Print its label…")), Some("win.print-labels"));
+        let pop = gtk::PopoverMenu::from_model(Some(&model));
+        pop.set_parent(&ui.sidebar);
+        pop.set_has_arrow(false);
+        pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        pop.connect_closed(|p| {
+            let p = p.clone();
+            glib::idle_add_local_once(move || p.unparent());
+        });
+        pop.popup();
+    });
+    ui.sidebar.add_controller(right);
 
     // alegerea din stânga
     let weak = Rc::downgrade(ui);
@@ -638,6 +674,7 @@ impl Ui {
     }
 
     fn refresh_list(&self) {
+        self.update_location_actions();
         self.busy.set(true);
         while let Some(c) = self.list.first_child() {
             self.list.remove(&c);
@@ -1124,6 +1161,217 @@ impl Ui {
         }
     }
 
+    /// Locația aleasă în stânga, dacă e una.
+    fn chosen_location(&self) -> Option<String> {
+        match &*self.filter.borrow() {
+            Filter::Location(l) if self.search.text().trim().is_empty() => Some(l.clone()),
+            _ => None,
+        }
+    }
+
+    /// „Redenumește locația aleasă” merge doar când e aleasă o locație.
+    fn update_location_actions(&self) {
+        if let Some(a) = self.window.lookup_action("rename-location").and_then(|a| a.downcast::<gio::SimpleAction>().ok()) {
+            a.set_enabled(self.chosen_location().is_some());
+        }
+    }
+
+    /// Ține minte lista de dinainte de o schimbare mare (import, unire, categorii), ca Anulează s-o aducă înapoi.
+    fn remember_before(&self) {
+        let before = self.manager.borrow().products().to_vec();
+        *self.before_import.borrow_mut() = Some((before, Vec::new()));
+    }
+
+    fn toast_with_undo(&self, text: &str) {
+        let toast = adw::Toast::builder().title(text).button_label(t("Anulează", "Undo")).action_name("win.undo-import").timeout(10).build();
+        self.toasts.add_toast(toast);
+    }
+
+    fn after_big_change(&self) {
+        self.selected.set(None);
+        self.refresh_sidebar();
+        self.refresh_list();
+        self.show_detail();
+    }
+
+    /// Redenumește locația aleasă. Dacă noul nume e al altei locații, cele două se unesc.
+    fn rename_location(self: &Rc<Self>) {
+        self.flush_save();
+        let Some(old) = self.chosen_location() else { return };
+        let entry = gtk::Entry::builder().text(old.as_str()).activates_default(true).build();
+        let body = if ro() {
+            format!("Toate lucrurile din {} trec la noul nume. Dacă scrii numele unei locații care există deja, cele două se unesc.", quote(&old))
+        } else {
+            format!("Every item in {} moves to the new name. If you type the name of a location that already exists, the two are merged.", quote(&old))
+        };
+        let dialog = adw::AlertDialog::new(Some(t("Redenumești locația?", "Rename the location?")), Some(&body));
+        dialog.set_extra_child(Some(&entry));
+        dialog.add_responses(&[("cancel", t("Renunță", "Cancel")), ("rename", t("Redenumește", "Rename"))]);
+        dialog.set_response_appearance("rename", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("rename"));
+        dialog.set_close_response("cancel");
+        let weak = Rc::downgrade(self);
+        let e = entry.clone();
+        dialog.connect_response(Some("rename"), move |_, _| {
+            let Some(ui) = weak.upgrade() else { return };
+            let new = e.text().trim().to_string();
+            if new.is_empty() || new == old.trim() {
+                return;
+            }
+            // dacă locația există deja, păstrează scrierea ei
+            let target = ui.locations().into_iter().map(|(l, _)| l).find(|l| fold(l) == fold(&new) && fold(l) != fold(&old)).unwrap_or(new);
+            let merged = ui.locations().iter().any(|(l, _)| *l == target);
+            ui.remember_before();
+            let n = ui.manager.borrow_mut().rename_location(&old, &target);
+            *ui.filter.borrow_mut() = Filter::Location(target.clone());
+            ui.after_big_change();
+            let text = match (merged, ro()) {
+                (true, true) => format!("Am unit {} cu {}: {}.", quote(&old), quote(&target), moved_text(n)),
+                (true, false) => format!("Merged {} into {}: {} moved.", quote(&old), quote(&target), count_text(n)),
+                (false, true) => format!("Locația se numește acum {}.", quote(&target)),
+                (false, false) => format!("The location is now called {}.", quote(&target)),
+            };
+            ui.toast_with_undo(&text);
+        });
+        dialog.present(Some(&self.window));
+        entry.grab_focus();
+    }
+
+    /// Etichetele: pentru locația aleasă, sau pentru toate locațiile.
+    fn print_labels(self: &Rc<Self>) {
+        self.flush_save();
+        let products = self.manager.borrow().products().to_vec();
+        let names: Vec<String> = match self.chosen_location() {
+            Some(l) => vec![l],
+            None => self.locations().into_iter().map(|(l, _)| l).collect(),
+        };
+        if names.is_empty() {
+            self.toast(t("Nu ai încă nicio locație: scrie locația lucrurilor tale și apoi tipărești etichetele.", "You have no locations yet: fill in where your items are, then print the labels."));
+            return;
+        }
+        let labels = names.into_iter().map(|l| (l.clone(), crate::ordine::location_summary(&products, &l))).collect();
+        super::tiparire::print_labels(&self.window, labels, None);
+    }
+
+    /// Fereastra „Pune ordine în listă”: locațiile care par aceleași și categoriile sugerate.
+    fn show_tidy(self: &Rc<Self>) {
+        self.flush_save();
+        let dialog = adw::Dialog::builder().title(t("Pune ordine în listă", "Tidy up the list")).content_width(620).content_height(640).build();
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&adw::HeaderBar::new());
+        let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        view.set_content(Some(&holder));
+        dialog.set_child(Some(&view));
+        self.fill_tidy(&holder);
+        dialog.present(Some(&self.window));
+    }
+
+    fn fill_tidy(self: &Rc<Self>, holder: &gtk::Box) {
+        while let Some(c) = holder.first_child() {
+            holder.remove(&c);
+        }
+        let products = self.manager.borrow().products().to_vec();
+        let merges = crate::ordine::similar_locations(&products);
+        let suggestions = crate::ordine::category_suggestions(&products);
+        if merges.is_empty() && suggestions.is_empty() {
+            let page = adw::StatusPage::builder()
+                .icon_name("emblem-ok-symbolic")
+                .title(t("Totul e în ordine", "Everything is in order"))
+                .description(t(
+                    "Nicio locație nu pare o greșeală de tastare și niciun lucru fără categorie nu are o categorie clară de propus.",
+                    "No location looks like a typo, and no item without a category has a clear category to suggest.",
+                ))
+                .vexpand(true)
+                .build();
+            holder.append(&page);
+            return;
+        }
+        let page = adw::PreferencesPage::new();
+        page.set_vexpand(true);
+        holder.append(&page);
+        let button = |label: &str| {
+            let b = gtk::Button::builder().label(label).valign(gtk::Align::Center).build();
+            b.add_css_class("flat");
+            b
+        };
+        if !merges.is_empty() {
+            let group = adw::PreferencesGroup::builder()
+                .title(t("Locații care par aceleași", "Locations that look the same"))
+                .description(t(
+                    "O greșeală de tastare face o locație nouă. Unește-le, ca lucrurile să stea la un loc.",
+                    "A typo makes a new location. Merge them, so the items are together.",
+                ))
+                .build();
+            for m in merges {
+                let subtitle = if ro() {
+                    let what = if m.from_count == 1 { format!("Lucrul din {} trece", quote(&m.from)) } else { format!("Cele {} din {} trec", count_text(m.from_count), quote(&m.from)) };
+                    format!("{what} în {}, care are {}.", quote(&m.into), count_text(m.into_count))
+                } else {
+                    let verb = if m.from_count == 1 { "moves" } else { "move" };
+                    format!("{} in {} {verb} to {}, which has {}.", count_text(m.from_count), quote(&m.from), quote(&m.into), count_text(m.into_count))
+                };
+                let title = format!("{} → {}", m.from, m.into);
+                let row = adw::ActionRow::builder().title(glib::markup_escape_text(&title).to_string()).subtitle(glib::markup_escape_text(&subtitle).to_string()).build();
+                let b = button(t("Unește", "Merge"));
+                let weak = Rc::downgrade(self);
+                let h = holder.clone();
+                b.connect_clicked(move |_| {
+                    let Some(ui) = weak.upgrade() else { return };
+                    ui.remember_before();
+                    let n = ui.manager.borrow_mut().rename_location(&m.from, &m.into);
+                    ui.after_big_change();
+                    ui.toast_with_undo(&if ro() { format!("Am unit {} cu {}: {}.", quote(&m.from), quote(&m.into), moved_text(n)) } else { format!("Merged {} into {}: {} moved.", quote(&m.from), quote(&m.into), count_text(n)) });
+                    ui.fill_tidy(&h);
+                });
+                row.add_suffix(&b);
+                group.add(&row);
+            }
+            page.add(&group);
+        }
+        if !suggestions.is_empty() {
+            let all = button(t("Pune-le pe toate", "Apply all"));
+            let group = adw::PreferencesGroup::builder()
+                .title(t("Categorii sugerate", "Suggested categories"))
+                .description(t(
+                    "Pentru lucrurile fără categorie, după cele care au deja una. Le poți schimba oricând pe fișa lucrului.",
+                    "For items without a category, based on the ones that already have one. You can change them any time on the item's card.",
+                ))
+                .header_suffix(&all)
+                .build();
+            let weak = Rc::downgrade(self);
+            let h = holder.clone();
+            let every = suggestions.clone();
+            all.connect_clicked(move |_| {
+                let Some(ui) = weak.upgrade() else { return };
+                ui.remember_before();
+                for s in &every {
+                    ui.manager.borrow_mut().set_category(s.id, &s.category, &s.sub);
+                }
+                ui.after_big_change();
+                ui.toast_with_undo(&if ro() { format!("Am pus categoria la {}.", count_text(every.len())) } else { format!("Set the category of {}.", count_text(every.len())) });
+                ui.fill_tidy(&h);
+            });
+            for sg in suggestions {
+                let cat = if sg.sub.is_empty() { sg.category.clone() } else { format!("{} › {}", sg.category, sg.sub) };
+                let row = adw::ActionRow::builder().title(glib::markup_escape_text(&sg.name).to_string()).subtitle(glib::markup_escape_text(&cat).to_string()).build();
+                let b = button(t("Pune", "Apply"));
+                let weak = Rc::downgrade(self);
+                let h = holder.clone();
+                b.connect_clicked(move |_| {
+                    let Some(ui) = weak.upgrade() else { return };
+                    ui.remember_before();
+                    ui.manager.borrow_mut().set_category(sg.id, &sg.category, &sg.sub);
+                    ui.after_big_change();
+                    ui.toast_with_undo(&if ro() { format!("{}: {}.", sg.name, cat) } else { format!("{}: {}.", sg.name, cat) });
+                    ui.fill_tidy(&h);
+                });
+                row.add_suffix(&b);
+                group.add(&row);
+            }
+            page.add(&group);
+        }
+    }
+
     fn show_shortcuts(&self) {
         let dialog = adw::ShortcutsDialog::new();
         let groups: [(&str, &[(&str, &str)]); 4] = [
@@ -1191,6 +1439,15 @@ impl Ui {
     }
 }
 
+/// „un lucru s-a mutat”, „5 lucruri s-au mutat”.
+fn moved_text(n: usize) -> String {
+    if ro() {
+        if n == 1 { "un lucru s-a mutat".into() } else { format!("{} s-au mutat", count_text(n)) }
+    } else {
+        format!("{} moved", count_text(n))
+    }
+}
+
 pub(crate) fn count_text(n: usize) -> String {
     if ro() {
         match n {
@@ -1221,6 +1478,16 @@ fn probe(ui: &Rc<Ui>) {
     }
     if let Ok(f) = std::env::var("RATRES_IMPORTA") {
         ui.import_from(Path::new(&f));
+    }
+    if std::env::var_os("RATRES_ORDINE").is_some() {
+        ui.show_tidy();
+    }
+    if let Ok(f) = std::env::var("RATRES_ETICHETE") {
+        let products = ui.manager.borrow().products().to_vec();
+        let labels = ui.locations().into_iter().map(|(l, _)| (l.clone(), crate::ordine::location_summary(&products, &l))).collect();
+        super::tiparire::print_labels(&ui.window, labels, Some(PathBuf::from(f)));
+        ui.window.close();
+        return;
     }
     if let Ok(f) = std::env::var("RATRES_PDF") {
         let items = ui.visible_items();

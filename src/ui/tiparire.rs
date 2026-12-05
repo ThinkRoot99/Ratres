@@ -184,6 +184,97 @@ pub fn print(window: &impl IsA<gtk::Window>, title: String, products: Vec<Produc
     }
 }
 
+// ---------- etichetele pentru cutii
+
+/// O etichetă: numele locației și ce e în ea (fel de lucruri, bucăți).
+pub type Label = (String, Vec<(String, u32)>);
+
+const LABEL_COLS: usize = 2;
+const LABEL_ROWS: usize = 4;
+
+fn draw_qr(cr: &cairo::Context, text: &str, x: f64, y: f64, size: f64) {
+    // ECI 26 spune cititorului că textul e UTF-8; fără el, diacriticele pot fi ghicite greșit
+    let mut segs = vec![qrcodegen::QrSegment::make_eci(26)];
+    segs.push(qrcodegen::QrSegment::make_bytes(text.as_bytes()));
+    let Ok(qr) = qrcodegen::QrCode::encode_segments(&segs, qrcodegen::QrCodeEcc::Medium) else { return };
+    let n = qr.size();
+    let quiet = 2;
+    let cell = size / (n + 2 * quiet) as f64;
+    cr.set_source_rgb(0.0, 0.0, 0.0);
+    for j in 0..n {
+        for i in 0..n {
+            if qr.get_module(i, j) {
+                // puțin peste margine, ca pătratele vecine să nu lase fire albe la tipărire
+                cr.rectangle(x + (i + quiet) as f64 * cell, y + (j + quiet) as f64 * cell, cell + 0.05, cell + 0.05);
+            }
+        }
+    }
+    let _ = cr.fill();
+}
+
+/// Tipărește etichetele, câte opt pe o foaie A4, cu linii punctate pentru tăiat. Fiecare are numele locației mare,
+/// codul QR cu rezumatul (se citește cu orice telefon, fără aplicație și fără internet) și același rezumat în clar.
+pub fn print_labels(window: &impl IsA<gtk::Window>, labels: Vec<Label>, pdf: Option<std::path::PathBuf>) {
+    let op = gtk::PrintOperation::new();
+    op.set_unit(gtk::Unit::Points);
+    op.set_embed_page_setup(true);
+    op.set_job_name(&format!("Ratres - {}", t("etichete", "labels")));
+    let per_page = LABEL_COLS * LABEL_ROWS;
+    op.set_n_pages(labels.len().div_ceil(per_page).max(1) as i32);
+    op.connect_draw_page(move |_, ctx, n| {
+        let cr = ctx.cairo_context();
+        let (w, h) = (ctx.width() / LABEL_COLS as f64, ctx.height() / LABEL_ROWS as f64);
+        let pad = 14.0;
+        for (k, (name, summary)) in labels.iter().skip(n as usize * per_page).take(per_page).enumerate() {
+            let x = (k % LABEL_COLS) as f64 * w;
+            let y = (k / LABEL_COLS) as f64 * h;
+            // conturul, punctat, pentru tăiat
+            cr.set_source_rgb(0.6, 0.6, 0.6);
+            cr.set_line_width(0.5);
+            cr.set_dash(&[3.0, 3.0], 0.0);
+            cr.rectangle(x + 2.0, y + 2.0, w - 4.0, h - 4.0);
+            let _ = cr.stroke();
+            cr.set_dash(&[], 0.0);
+
+            text(&cr, ctx, name, "Sans Bold 20", x + pad, y + pad - 2.0, w - 2.0 * pad, false, false);
+            let top = y + pad + 34.0;
+            let qr_size = (h - (top - y) - pad).min(w * 0.46);
+            draw_qr(&cr, &crate::ordine::qr_text(name, summary), x + pad - 6.0, top - 4.0, qr_size);
+            // același rezumat, în clar, lângă cod
+            let tx = x + pad + qr_size + 4.0;
+            let tw = w - (tx - x) - pad;
+            let line_h = 13.0;
+            let room = ((y + h - pad - top) / line_h).floor() as usize;
+                        let mut shown = 0;
+            for (i, (kind, count)) in summary.iter().enumerate() {
+                if i + 1 >= room && i + 1 < summary.len() {
+                    let rest: u32 = summary[i..].iter().map(|e| e.1).sum();
+                    let more = if ro() { format!("și încă {rest}") } else { format!("and {rest} more") };
+                    text(&cr, ctx, &more, "Sans Italic 8.5", tx, top + i as f64 * line_h, tw, false, true);
+                    break;
+                }
+                text(&cr, ctx, kind, "Sans 9", tx, top + i as f64 * line_h, tw - 26.0, false, false);
+                text(&cr, ctx, &count.to_string(), "Sans Bold 9", tx + tw - 26.0, top + i as f64 * line_h, 26.0, true, false);
+                shown += 1;
+            }
+            if shown == 0 {
+                text(&cr, ctx, t("(goală)", "(empty)"), "Sans Italic 9", tx, top, tw, false, true);
+            }
+        }
+    });
+    let parent = window.clone().upcast::<gtk::Window>();
+    let action = match pdf {
+        Some(f) => {
+            op.set_export_filename(f);
+            gtk::PrintOperationAction::Export
+        }
+        None => gtk::PrintOperationAction::PrintDialog,
+    };
+    if let Err(e) = op.run(action, Some(&parent)) {
+        eprintln!("Ratres: tipărirea etichetelor n-a pornit: {e}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

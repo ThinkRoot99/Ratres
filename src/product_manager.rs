@@ -74,6 +74,30 @@ impl ProductManager {
         self.save();
     }
 
+    /// Mută toate lucrurile dintr-o locație în alta (aceeași fără diacritice și litere mari). Dacă noul nume e al unei
+    /// locații existente, cele două se unesc. Întoarce câte lucruri s-au mutat.
+    pub fn rename_location(&mut self, old: &str, new: &str) -> usize {
+        let (old_f, new) = (fold(old.trim()), new.trim());
+        let mut n = 0;
+        for p in self.products.iter_mut().filter(|p| fold(p.cutie.trim()) == old_f) {
+            p.cutie = new.to_string();
+            n += 1;
+        }
+        if n > 0 {
+            self.save();
+        }
+        n
+    }
+
+    /// Pune categoria și subcategoria unui lucru.
+    pub fn set_category(&mut self, id: u64, category: &str, sub: &str) {
+        if let Some(p) = self.products.iter_mut().find(|p| p.id == id) {
+            p.categorie = category.to_string();
+            p.subcategorie = sub.to_string();
+            self.save();
+        }
+    }
+
     /// Pune înapoi un lucru șters (Anulează), cu același id.
     pub fn restore(&mut self, product: Product) {
         if self.find_by_id(product.id).is_none() {
@@ -557,6 +581,20 @@ mod tests {
         assert_eq!(manager.products()[0].id, 1);
         manager.replace_all(before.clone());
         assert_eq!(ProductManager::new(data_file).products(), before.as_slice());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn renaming_a_location_merges_it_into_an_existing_one() {
+        let root = temp_dir("redenumire");
+        let mut manager = ProductManager::new(root.join("products.json"));
+        manager.add(Product { produs: "A".into(), cutie: "Curtia 02".into(), ..Default::default() });
+        manager.add(Product { produs: "B".into(), cutie: "curtia 02 ".into(), ..Default::default() });
+        manager.add(Product { produs: "C".into(), cutie: "Cutia 02".into(), ..Default::default() });
+        assert_eq!(manager.rename_location("Curtia 02", "Cutia 02"), 2);
+        assert!(manager.products().iter().all(|p| p.cutie == "Cutia 02"));
+        manager.set_category(1, "Componente", "HDD-uri");
+        assert_eq!(manager.find_by_id(1).unwrap().subcategorie, "HDD-uri");
         fs::remove_dir_all(&root).unwrap();
     }
 }
