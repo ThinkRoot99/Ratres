@@ -71,6 +71,11 @@
   </keywords>
 
   <releases>
+    <release version="0.2.1" date="2026-12-05">
+      <description>
+        <p>Searching for a whole location, such as "box 2", now finds only what is in that location, without also matching "2 TB" or "250 GB".</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-05">
       <description>
         <p>The first public version: a new window with categories, locations and details edited in place, better search, Undo, full keyboard support, Romanian and English, and packages for Flatpak and AppImage.</p>
