@@ -28,6 +28,8 @@ pub struct Ui {
     busy: Cell<bool>,
     save_timer: RefCell<Option<glib::SourceId>>,
     last_deleted: RefCell<Option<Product>>,
+    /// Lista de dinainte de ultimul import și pozele aduse de el, pentru Anulează.
+    before_import: RefCell<Option<(Vec<Product>, Vec<String>)>>,
     sidebar_filters: RefCell<Vec<Option<Filter>>>,
     search: gtk::SearchEntry,
     sidebar: gtk::ListBox,
@@ -83,6 +85,14 @@ pub fn build(app: &adw::Application) {
         .build();
     header.set_title_widget(Some(&search));
     let menu = gio::Menu::new();
+    let lista = gio::Menu::new();
+    lista.append(Some(t("Tipărește lista…", "Print the list…")), Some("win.print"));
+    menu.append_section(None, &lista);
+    let fisiere = gio::Menu::new();
+    fisiere.append(Some(t("Importă o listă…", "Import a list…")), Some("win.import"));
+    fisiere.append(Some(t("Exportă lista, cu pozele…", "Export the list, with pictures…")), Some("win.export"));
+    fisiere.append(Some(t("Exportă ca tabel (CSV)…", "Export as a spreadsheet (CSV)…")), Some("win.export-csv"));
+    menu.append_section(None, &fisiere);
     let sec = gio::Menu::new();
     sec.append(Some(t("Scurtături de taste", "Keyboard shortcuts")), Some("win.shortcuts"));
     sec.append(Some(t("Despre Ratres", "About Ratres")), Some("win.about"));
@@ -222,6 +232,7 @@ pub fn build(app: &adw::Application) {
         busy: Cell::new(false),
         save_timer: RefCell::new(None),
         last_deleted: RefCell::new(None),
+        before_import: RefCell::new(None),
         sidebar_filters: RefCell::new(Vec::new()),
         search,
         sidebar,
@@ -307,7 +318,15 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
     }));
     action("shortcuts", Rc::new(|ui| ui.show_shortcuts()));
     action("about", Rc::new(|ui| ui.show_about()));
+    action("print", Rc::new(|ui| ui.print()));
+    action("import", Rc::new(|ui| ui.import()));
+    action("export", Rc::new(|ui| ui.export(false)));
+    action("export-csv", Rc::new(|ui| ui.export(true)));
+    action("undo-import", Rc::new(|ui| ui.undo_import()));
     if let Some(app) = w.application() {
+        app.set_accels_for_action("win.print", &["<Control>p"]);
+        app.set_accels_for_action("win.import", &["<Control>o"]);
+        app.set_accels_for_action("win.export", &["<Control>e"]);
         app.set_accels_for_action("win.new", &["<Control>n"]);
         app.set_accels_for_action("win.undo", &["<Control>z"]);
         app.set_accels_for_action("win.search", &["<Control>f"]);
@@ -910,9 +929,180 @@ impl Ui {
         self.refresh_list();
     }
 
+    fn toast(&self, text: &str) {
+        self.toasts.add_toast(adw::Toast::new(text));
+    }
+
+    /// Tipărește ce se vede acum în listă, grupat pe locații.
+    fn print(self: &Rc<Self>) {
+        self.flush_save();
+        let items = self.visible_items();
+        if items.is_empty() {
+            self.toast(t("Nu e nimic de tipărit: lista e goală.", "There is nothing to print: the list is empty."));
+            return;
+        }
+        super::tiparire::print(&self.window, self.list_title.text().to_string(), items, None);
+    }
+
+    /// Exportă toată lista: arhiva cu pozele sau tabelul CSV.
+    fn export(self: &Rc<Self>, csv: bool) {
+        self.flush_save();
+        if self.manager.borrow().products().is_empty() {
+            self.toast(t("Lista e goală, nu e nimic de exportat.", "The list is empty, there is nothing to export."));
+            return;
+        }
+        let date = glib::DateTime::now_local().ok().and_then(|d| d.format("%Y-%m-%d").ok()).map(|s| s.to_string()).unwrap_or_default();
+        let name = format!("ratres-{date}.{}", if csv { "csv" } else { "zip" });
+        let dialog = gtk::FileDialog::builder()
+            .title(if csv { t("Exportă ca tabel", "Export as a spreadsheet") } else { t("Exportă lista", "Export the list") })
+            .initial_name(name)
+            .modal(true)
+            .build();
+        let weak = Rc::downgrade(self);
+        dialog.save(Some(&self.window), gio::Cancellable::NONE, move |res| {
+            let (Some(ui), Ok(file)) = (weak.upgrade(), res) else { return };
+            let Some(path) = file.path() else { return };
+            let mut products = ui.manager.borrow().products().to_vec();
+            let n = products.len();
+            let ok = if csv {
+                products.sort_by_key(|p| (fold(&p.cutie), fold(&p.categorie), fold(&p.subcategorie), fold(&p.produs)));
+                std::fs::write(&path, crate::arhiva::csv(&products, ro())).is_ok()
+            } else {
+                crate::arhiva::export_archive(&ui.base, &products, &path).is_ok()
+            };
+            let file_name = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+            if ok {
+                ui.toast(&if ro() { format!("Gata: {} în {}.", count_text(n), quote(&file_name)) } else { format!("Done: {} in {}.", count_text(n), quote(&file_name)) });
+            } else {
+                ui.toast(t("Exportul n-a reușit: fișierul nu a putut fi scris.", "The export failed: the file could not be written."));
+            }
+        });
+    }
+
+    /// Importă o arhivă Ratres sau un products.json (de exemplu din RootStock).
+    fn import(self: &Rc<Self>) {
+        self.flush_save();
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some(t("Liste Ratres (.zip, .json)", "Ratres lists (.zip, .json)")));
+        filter.add_suffix("zip");
+        filter.add_suffix("json");
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        let dialog = gtk::FileDialog::builder().title(t("Importă o listă", "Import a list")).filters(&filters).modal(true).build();
+        let weak = Rc::downgrade(self);
+        dialog.open(Some(&self.window), gio::Cancellable::NONE, move |res| {
+            let (Some(ui), Ok(file)) = (weak.upgrade(), res) else { return };
+            let Some(path) = file.path() else { return };
+            ui.import_from(&path);
+        });
+    }
+
+    fn import_from(self: &Rc<Self>, path: &Path) {
+        use crate::arhiva::ImportError;
+        let items = match crate::arhiva::import(path, &self.base.join("images")) {
+            Ok(items) => items,
+            Err(e) => {
+                self.toast(match e {
+                    ImportError::Compressed => t(
+                        "Arhiva a fost refăcută de alt program, cu compresie. Importă arhiva făcută de Ratres sau fișierul products.json din ea.",
+                        "The archive was remade by another program, with compression. Import the archive made by Ratres, or the products.json inside it.",
+                    ),
+                    ImportError::NoList => t("În arhivă nu e nicio listă Ratres (products.json).", "There is no Ratres list (products.json) in the archive."),
+                    ImportError::NotAnArchive => t("Fișierul nu e o listă Ratres: alege o arhivă .zip făcută de Ratres sau un products.json.", "This file is not a Ratres list: choose a .zip archive made by Ratres or a products.json."),
+                    ImportError::Io => t("Fișierul nu a putut fi citit.", "The file could not be read."),
+                });
+                return;
+            }
+        };
+        if items.is_empty() {
+            self.toast(t("Lista din fișier e goală.", "The list in the file is empty."));
+            return;
+        }
+        if self.manager.borrow().products().is_empty() {
+            self.finish_import(items, false);
+            return;
+        }
+        let have = self.manager.borrow().products().len();
+        let (heading, body) = if ro() {
+            (
+                format!("Imporți {}?", count_text(items.len())),
+                format!("Le poți adăuga la lista ta, care are acum {}, sau poți pune lista din fișier în locul ei. Oricum ai alege, poți anula imediat după.", count_text(have)),
+            )
+        } else {
+            (
+                format!("Import {}?", count_text(items.len())),
+                format!("You can add them to your list, which now has {}, or put the list from the file in its place. Either way, you can undo right after.", count_text(have)),
+            )
+        };
+        let dialog = adw::AlertDialog::new(Some(&heading), Some(&body));
+        dialog.add_responses(&[("cancel", t("Renunță", "Cancel")), ("replace", t("Înlocuiește lista", "Replace the list")), ("add", t("Adaugă", "Add"))]);
+        dialog.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
+        dialog.set_response_appearance("add", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("add"));
+        dialog.set_close_response("cancel");
+        let weak = Rc::downgrade(self);
+        let items = RefCell::new(Some(items));
+        dialog.connect_response(None, move |_, response| {
+            let Some(ui) = weak.upgrade() else { return };
+            let Some(items) = items.borrow_mut().take() else { return };
+            match response {
+                "add" => ui.finish_import(items, false),
+                "replace" => ui.finish_import(items, true),
+                _ => ui.drop_pictures(&items.iter().filter_map(|p| p.cale_imagine.clone()).collect::<Vec<_>>()),
+            }
+        });
+        dialog.present(Some(&self.window));
+    }
+
+    fn finish_import(self: &Rc<Self>, items: Vec<Product>, replace: bool) {
+        let n = items.len();
+        let pictures: Vec<String> = items.iter().filter_map(|p| p.cale_imagine.clone()).collect();
+        let before = self.manager.borrow().products().to_vec();
+        *self.before_import.borrow_mut() = Some((before, pictures));
+        if replace {
+            self.manager.borrow_mut().replace_all(items);
+        } else {
+            self.manager.borrow_mut().add_many(items);
+        }
+        *self.filter.borrow_mut() = Filter::All;
+        self.selected.set(None);
+        if !self.search.text().is_empty() {
+            self.search.set_text("");
+        }
+        self.refresh_sidebar();
+        self.refresh_list();
+        self.show_detail();
+        let text = match (replace, ro()) {
+            (false, true) => format!("Am adăugat {}.", count_text(n)),
+            (false, false) => format!("Added {}.", count_text(n)),
+            (true, true) => format!("Lista are acum {} din fișier.", count_text(n)),
+            (true, false) => format!("The list now has {} from the file.", count_text(n)),
+        };
+        let toast = adw::Toast::builder().title(text).button_label(t("Anulează", "Undo")).action_name("win.undo-import").timeout(10).build();
+        self.toasts.add_toast(toast);
+    }
+
+    fn undo_import(self: &Rc<Self>) {
+        let Some((before, pictures)) = self.before_import.borrow_mut().take() else { return };
+        self.manager.borrow_mut().replace_all(before);
+        self.drop_pictures(&pictures);
+        self.selected.set(None);
+        self.refresh_sidebar();
+        self.refresh_list();
+        self.show_detail();
+    }
+
+    /// Șterge pozele aduse de un import la care s-a renunțat, dacă nu le mai folosește niciun lucru.
+    fn drop_pictures(&self, pictures: &[String]) {
+        let products = self.manager.borrow().products().to_vec();
+        for pic in pictures {
+            delete_orphaned_image(&products, &Some(pic.clone()), &None, &self.base);
+        }
+    }
+
     fn show_shortcuts(&self) {
         let dialog = adw::ShortcutsDialog::new();
-        let groups: [(&str, &[(&str, &str)]); 3] = [
+        let groups: [(&str, &[(&str, &str)]); 4] = [
             (
                 t("Lucrurile", "Items"),
                 &[
@@ -930,6 +1120,14 @@ impl Ui {
                     (t("Primul rezultat", "First result"), "Return"),
                     (t("Mergi la categoria 1…9", "Go to category 1…9"), "<Control>1"),
                     (t("Prin listă", "Through the list"), "Up Down"),
+                ],
+            ),
+            (
+                t("Lista", "The list"),
+                &[
+                    (t("Tipărește ce se vede în listă", "Print what the list shows"), "<Control>p"),
+                    (t("Importă o listă", "Import a list"), "<Control>o"),
+                    (t("Exportă lista, cu pozele", "Export the list, with pictures"), "<Control>e"),
                 ],
             ),
             (
@@ -969,7 +1167,7 @@ impl Ui {
     }
 }
 
-fn count_text(n: usize) -> String {
+pub(crate) fn count_text(n: usize) -> String {
     if ro() {
         match n {
             0 => "niciun lucru".into(),
@@ -991,6 +1189,19 @@ fn count_text(n: usize) -> String {
 fn probe(ui: &Rc<Ui>) {
     if std::env::var_os("RATRES_TEST").is_some() {
         selftest(ui);
+        return;
+    }
+    if let Ok(f) = std::env::var("RATRES_EXPORTA") {
+        let products = ui.manager.borrow().products().to_vec();
+        let _ = crate::arhiva::export_archive(&ui.base, &products, Path::new(&f));
+    }
+    if let Ok(f) = std::env::var("RATRES_IMPORTA") {
+        ui.import_from(Path::new(&f));
+    }
+    if let Ok(f) = std::env::var("RATRES_PDF") {
+        let items = ui.visible_items();
+        super::tiparire::print(&ui.window, ui.list_title.text().to_string(), items, Some(PathBuf::from(f)));
+        ui.window.close();
         return;
     }
     let Ok(png) = std::env::var("RATRES_PNG") else { return };

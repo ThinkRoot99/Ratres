@@ -48,6 +48,32 @@ impl ProductManager {
         }
     }
 
+    /// Adaugă lucrurile importate, fiecare cu un id nou, și salvează o singură dată.
+    pub fn add_many(&mut self, products: Vec<Product>) {
+        let mut next = self.next_id();
+        for mut p in products {
+            p.id = next;
+            next += 1;
+            self.products.push(p);
+        }
+        self.save();
+    }
+
+    /// Pune lista dată în locul celei de acum. Lucrurile fără id primesc unul; cele cu id (lista de dinainte,
+    /// la Anulează) și-l păstrează.
+    pub fn replace_all(&mut self, products: Vec<Product>) {
+        self.products = Vec::new();
+        let mut next = products.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+        for mut p in products {
+            if p.id == 0 {
+                p.id = next;
+                next += 1;
+            }
+            self.products.push(p);
+        }
+        self.save();
+    }
+
     /// Pune înapoi un lucru șters (Anulează), cu același id.
     pub fn restore(&mut self, product: Product) {
         if self.find_by_id(product.id).is_none() {
@@ -511,6 +537,26 @@ mod tests {
         add(&mut manager, "Șurubelniță", "Sertar");
         add(&mut manager, "Sertăraș cu șuruburi", "Cutia 3");
         assert_eq!(names(manager.search("sertar")), ["Sertăraș cu șuruburi", "Șurubelniță"]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn add_many_and_replace_all_give_ids_and_keep_the_old_ones_for_undo() {
+        let root = temp_dir("import");
+        let data_file = root.join("products.json");
+        let mut manager = ProductManager::new(data_file.clone());
+        manager.add(Product { produs: "Vechi".into(), cutie: "Cutia 1".into(), ..Default::default() });
+        let before = manager.products().to_vec();
+        manager.add_many(vec![
+            Product { produs: "Nou 1".into(), ..Default::default() },
+            Product { produs: "Nou 2".into(), ..Default::default() },
+        ]);
+        assert_eq!(manager.products().iter().map(|p| p.id).collect::<Vec<_>>(), [1, 2, 3]);
+        manager.replace_all(vec![Product { produs: "Doar asta".into(), ..Default::default() }]);
+        assert_eq!(manager.products().len(), 1);
+        assert_eq!(manager.products()[0].id, 1);
+        manager.replace_all(before.clone());
+        assert_eq!(ProductManager::new(data_file).products(), before.as_slice());
         fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -1,3 +1,4 @@
+mod arhiva;
 mod i18n;
 mod integrare;
 mod product;
