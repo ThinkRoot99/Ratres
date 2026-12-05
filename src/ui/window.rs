@@ -43,8 +43,6 @@ pub struct Ui {
     /// descrierile din fișierul care se importă, puse după ce alegi Adaugă sau Înlocuiește
     incoming_descriptions: RefCell<BTreeMap<String, String>>,
     descriptions: RefCell<crate::locatii::Descriptions>,
-    side_scroll: gtk::ScrolledWindow,
-    side_sep: gtk::Separator,
     sidebar_filters: RefCell<Vec<Option<Filter>>>,
     search: gtk::SearchEntry,
     sidebar: gtk::ListBox,
@@ -111,7 +109,7 @@ pub fn build(app: &adw::Application) {
     let first = section(&[(t("Caută un lucru", "Search for an item"), "win.search"), (t("Adaugă un lucru nou", "Add a new item"), "win.new")]);
     first.append_submenu(Some(t("Ordine și locații", "Tidying and locations")), &section(&[
         (t("Găsește greșeli și sugerează categorii…", "Find mistakes and suggest categories…"), "win.tidy"),
-        (t("Numele și descrierea locației alese…", "Name and description of the selected location…"), "win.edit-location"),
+        (t("Redenumește categoria, subcategoria sau locația aleasă…", "Rename the selected category, subcategory or location…"), "win.edit-location"),
         (t("Adu înapoi ultimul lucru șters", "Bring back the last deleted item"), "win.undo"),
     ]));
     first.append_submenu(Some(t("Tipărește", "Print")), &section(&[
@@ -125,7 +123,6 @@ pub fn build(app: &adw::Application) {
         (t("Exportă datele pentru alte programe (JSON)…", "Export the data for other programs (JSON)…"), "win.export-json"),
     ]));
     first.append_submenu(Some(t("Fereastra", "Window")), &section(&[
-        (t("Ascunde sau arată coloana cu categorii și locații", "Hide or show the categories and locations column"), "win.sidebar"),
         (t("Mărește sau micșorează fereastra", "Maximize or restore the window"), "win.maximize"),
         (t("Ecran complet", "Full screen"), "win.fullscreen"),
     ]));
@@ -278,8 +275,6 @@ pub fn build(app: &adw::Application) {
         before_descriptions: RefCell::new(None),
         incoming_descriptions: RefCell::new(BTreeMap::new()),
         descriptions: RefCell::new(crate::locatii::Descriptions::load(PathBuf::from(crate::locatii::FILE))),
-        side_scroll: side_scroll.clone(),
-        side_sep: side_sep.clone(),
         sidebar_filters: RefCell::new(Vec::new()),
         search,
         sidebar,
@@ -380,14 +375,9 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
     action("undo-import", Rc::new(|ui| ui.undo_import()));
     action("print-labels", Rc::new(|ui| ui.print_labels()));
     action("tidy", Rc::new(|ui| ui.show_tidy()));
-    action("edit-location", Rc::new(|ui| ui.edit_location()));
-    action("sidebar", Rc::new(|ui| {
-        let show = !ui.side_scroll.is_visible();
-        ui.side_scroll.set_visible(show);
-        ui.side_sep.set_visible(show);
-        if show {
-            ui.sidebar.grab_focus();
-        }
+    action("edit-location", Rc::new(|ui| match ui.filter.borrow().clone() {
+        Filter::Category(_) | Filter::Sub(..) if ui.search.text().trim().is_empty() => ui.edit_category(),
+        _ => ui.edit_location(),
     }));
     action("fullscreen", Rc::new(|ui| ui.window.set_fullscreened(!ui.window.is_fullscreen())));
     action("maximize", Rc::new(|ui| ui.window.set_maximized(!ui.window.is_maximized())));
@@ -411,7 +401,6 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
         app.set_accels_for_action("win.print-labels", &["<Control><Shift>p"]);
         app.set_accels_for_action("win.tidy", &["<Control>t"]);
         app.set_accels_for_action("win.edit-location", &["<Shift>F2"]);
-        app.set_accels_for_action("win.sidebar", &["F9"]);
         app.set_accels_for_action("win.maximize", &["F11"]);
         app.set_accels_for_action("win.fullscreen", &["<Shift>F11"]);
         app.set_accels_for_action("win.help", &["F1"]);
@@ -422,7 +411,7 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
         app.set_accels_for_action("win.shortcuts", &["<Control>question", "<Control>slash"]);
     }
 
-    // clic dreapta pe o locație (sau tasta Meniu / Shift+F10 pe ea): editează-o sau tipărește-i eticheta
+    // clic dreapta pe o categorie, subcategorie sau locație (sau tasta Meniu / Shift+F10 pe ea): redenumește, etichetă
     let right = gtk::GestureClick::builder().button(3).build();
     let weak = Rc::downgrade(ui);
     right.connect_pressed(move |g, _, x, y| {
@@ -1284,17 +1273,28 @@ impl Ui {
         self.show_detail();
     }
 
-    /// Meniul unei locații din stânga. Întoarce false dacă rândul nu e o locație.
+    /// Meniul unei intrări din stânga: categorie, subcategorie sau locație. Întoarce false pentru celelalte rânduri.
     fn location_menu(self: &Rc<Self>, row: &gtk::ListBoxRow, at: Option<(f64, f64)>) -> bool {
-        if !matches!(self.sidebar_filters.borrow().get(row.index() as usize), Some(Some(Filter::Location(_)))) {
-            return false;
+        let filter = self.sidebar_filters.borrow().get(row.index() as usize).cloned().flatten();
+        let model = gio::Menu::new();
+        match filter {
+            Some(Filter::Location(_)) => {
+                model.append(Some(t("Numele și descrierea…", "Name and description…")), Some("win.edit-location"));
+                model.append(Some(t("Tipărește eticheta…", "Print its label…")), Some("win.print-labels"));
+            }
+            Some(Filter::Category(_)) => model.append(Some(t("Redenumește categoria…", "Rename the category…")), Some("win.edit-location")),
+            Some(Filter::Sub(..)) => model.append(Some(t("Redenumește subcategoria…", "Rename the subcategory…")), Some("win.edit-location")),
+            _ => return false,
+        }
+        if !self.search.text().is_empty() {
+            self.search.set_text("");
         }
         self.sidebar.select_row(Some(row));
-        let model = gio::Menu::new();
-        model.append(Some(t("Numele și descrierea…", "Name and description…")), Some("win.edit-location"));
-        model.append(Some(t("Tipărește eticheta…", "Print its label…")), Some("win.print-labels"));
         let pop = gtk::PopoverMenu::from_model(Some(&model));
         pop.set_has_arrow(false);
+        // pornește de la mouse spre dreapta, ca să nu iasă din fereastră pe partea stângă
+        pop.set_halign(gtk::Align::Start);
+        pop.set_position(gtk::PositionType::Bottom);
         match at {
             Some((x, y)) => {
                 pop.set_parent(&self.sidebar);
@@ -1310,14 +1310,79 @@ impl Ui {
         true
     }
 
+    /// Redenumește categoria sau subcategoria aleasă în stânga. Numele uneia care există deja le unește.
+    fn edit_category(self: &Rc<Self>) {
+        self.flush_save();
+        let (category, sub) = match self.filter.borrow().clone() {
+            Filter::Category(c) => (c, None),
+            Filter::Sub(c, s) => (c, Some(s)),
+            _ => return,
+        };
+        let old = sub.clone().unwrap_or_else(|| category.clone());
+        let name = adw::EntryRow::builder().title(t("Nume", "Name")).text(old.as_str()).activates_default(true).build();
+        let fields = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
+        fields.append(&name);
+        let (heading, body) = match (&sub, ro()) {
+            (None, true) => ("Redenumești categoria?".to_string(), format!("Toate lucrurile din {} trec la noul nume. Dacă scrii numele unei categorii care există deja, cele două se unesc, cu tot cu subcategoriile lor.", quote(&old))),
+            (None, false) => ("Rename the category?".to_string(), format!("Every item in {} moves to the new name. If you type the name of a category that already exists, the two are merged, with their subcategories.", quote(&old))),
+            (Some(_), true) => ("Redenumești subcategoria?".to_string(), format!("Toate lucrurile din {} › {} trec la noul nume. Dacă scrii numele unei subcategorii care există deja în {}, cele două se unesc.", category, old, quote(&category))),
+            (Some(_), false) => ("Rename the subcategory?".to_string(), format!("Every item in {} › {} moves to the new name. If you type the name of a subcategory that already exists in {}, the two are merged.", category, old, quote(&category))),
+        };
+        let dialog = adw::AlertDialog::new(Some(&heading), Some(&body));
+        dialog.set_extra_child(Some(&fields));
+        dialog.add_responses(&[("cancel", t("Renunță", "Cancel")), ("save", t("Redenumește", "Rename"))]);
+        dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("save"));
+        dialog.set_close_response("cancel");
+        let weak = Rc::downgrade(self);
+        let n = name.clone();
+        dialog.connect_response(Some("save"), move |_, _| {
+            let Some(ui) = weak.upgrade() else { return };
+            let new = n.text().trim().to_string();
+            if new.is_empty() || new == old.trim() {
+                return;
+            }
+            // dacă numele există deja (altfel scris), se păstrează scrierea lui
+            let cats = ui.categories();
+            let existing: Vec<String> = match &sub {
+                None => cats.iter().map(|(c, _, _)| c.clone()).collect(),
+                Some(_) => cats.iter().find(|(c, _, _)| fold(c) == fold(&category)).map(|(_, subs, _)| subs.iter().map(|(s, _)| s.clone()).collect()).unwrap_or_default(),
+            };
+            let target = existing.iter().find(|e| fold(e) == fold(&new) && fold(e) != fold(&old)).cloned().unwrap_or(new);
+            let merged = existing.iter().any(|e| *e == target);
+            ui.remember_before();
+            let moved = match &sub {
+                None => {
+                    let k = ui.manager.borrow_mut().rename_category(&old, &target);
+                    *ui.filter.borrow_mut() = Filter::Category(target.clone());
+                    k
+                }
+                Some(_) => {
+                    let k = ui.manager.borrow_mut().rename_subcategory(&category, &old, &target);
+                    *ui.filter.borrow_mut() = Filter::Sub(category.clone(), target.clone());
+                    k
+                }
+            };
+            ui.after_big_change();
+            ui.toast_with_undo(&match (merged, ro()) {
+                (true, true) => format!("Am unit {} cu {}: {}.", quote(&old), quote(&target), moved_text(moved)),
+                (true, false) => format!("Merged {} into {}: {} moved.", quote(&old), quote(&target), count_text(moved)),
+                (false, true) => format!("Se numește acum {}.", quote(&target)),
+                (false, false) => format!("It is now called {}.", quote(&target)),
+            });
+        });
+        dialog.present(Some(&self.window));
+        name.grab_focus();
+    }
+
     /// Numele și descrierea locației alese. Un nume nou o redenumește; numele unei locații existente le unește.
     /// Descrierea apare pe etichetă și în codul QR, deasupra rezumatului.
     fn edit_location(self: &Rc<Self>) {
         self.flush_save();
         let Some(old) = self.chosen_location() else {
             self.toast(t(
-                "Alege întâi o locație în stânga, sub „Locații”, apoi deschide din nou comanda (sau clic dreapta pe locație).",
-                "First pick a location on the left, under Locations, then open the command again (or right-click the location).",
+                "Alege întâi în stânga o categorie, o subcategorie sau o locație, apoi deschide din nou comanda (sau dă clic dreapta pe ea).",
+                "First pick a category, subcategory or location on the left, then open the command again (or right-click it).",
             ));
             return;
         };
@@ -1589,8 +1654,8 @@ impl Ui {
                     (t("Caută", "Search"), "<Control>f"),
                     (t("Primul rezultat", "First result"), "Return"),
                     (t("Mergi la categoria 1…9", "Go to category 1…9"), "<Control>1"),
-                    (t("Numele și descrierea locației alese", "Name and description of the selected location"), "<Shift>F2"),
-                    (t("Meniul locației (în stânga)", "The location's menu (on the left)"), "<Shift>F10"),
+                    (t("Redenumește categoria, subcategoria sau locația aleasă", "Rename the selected category, subcategory or location"), "<Shift>F2"),
+                    (t("Meniul intrării alese în stânga", "The menu of the entry selected on the left"), "<Shift>F10"),
                 ],
             ),
             (
@@ -1609,7 +1674,6 @@ impl Ui {
                 t("Fereastra", "Window"),
                 &[
                     (t("Meniul", "Menu"), "F10"),
-                    (t("Ascunde sau arată coloana cu categorii și locații", "Hide or show the categories and locations column"), "F9"),
                     (t("Mărește sau micșorează fereastra", "Maximize or restore the window"), "F11"),
                     (t("Ecran complet", "Full screen"), "<Shift>F11"),
                     (t("Documentația", "Documentation"), "F1"),

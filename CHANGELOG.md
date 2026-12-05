@@ -16,10 +16,11 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 - Tidy up also finds items whose category is the name of a location (such as "Box 2") and moves it to Location; such categories are no longer used to suggest categories.
 - **A location's name and description** (right-click it on the left, Shift+F2, or ☰ → List → The selected location): a new name renames it, the name of an existing location merges the two. The optional description ("old laptop parts") shows above the list, on the label and in its QR code. It is kept in `locations.json` next to the list, and the archive export carries it.
 - **Box labels with a QR code** (☰ → Print box labels, or right-click a location): eight labels on an A4 page, each with the location's name, a QR code with a short summary of what is inside (kinds of items and pieces) and the same summary in plain text. Any phone camera reads it, without an app and without the internet.
+- **Rename categories and subcategories** too: right-click them on the left (or Shift+F2). A name that already exists merges the two; it can be undone.
 - **Several subcategories per item**, separated by commas ("SSDs, NVMe"): the item shows under each of them on the left, and labels count it under each.
 - Commands that have nothing to work on say what to do first (pick a location, nothing to bring back) instead of doing nothing.
 - **The menu is grouped by theme**, as in Lanruj, with names that say what each command does: Tidying and locations, Print, Import and export, Window, Help, Quit Ratres; every command shows its key.
-- **Keyboard**: every command has a key (Ctrl+T tidy, Ctrl+Shift+P labels, Ctrl+Shift+E CSV, Ctrl+Shift+J JSON, Shift+F2 location, F9 sidebar, F11 maximize, Shift+F11 full screen, F1 documentation, Ctrl+Q quits as in Lanruj); Shift+F10 or the Menu key opens a location's menu on the left. The keyboard shortcuts window lists them all.
+- **Keyboard**: every command has a key (Ctrl+T tidy, Ctrl+Shift+P labels, Ctrl+Shift+E CSV, Ctrl+Shift+J JSON, Shift+F2 location, F11 maximize, Shift+F11 full screen, F1 documentation, Ctrl+Q quits as in Lanruj); Shift+F10 or the Menu key opens a location's menu on the left. The keyboard shortcuts window lists them all.
 
 ## [0.2.1] - 2026-12-05
 

@@ -89,6 +89,39 @@ impl ProductManager {
         n
     }
 
+    /// Redenumește o categorie la toate lucrurile ei. Numele unei categorii existente le unește. Întoarce câte s-au schimbat.
+    pub fn rename_category(&mut self, old: &str, new: &str) -> usize {
+        let (old_f, new) = (fold(old.trim()), new.trim());
+        let mut n = 0;
+        for p in self.products.iter_mut().filter(|p| fold(p.categorie.trim()) == old_f) {
+            p.categorie = new.to_string();
+            n += 1;
+        }
+        if n > 0 {
+            self.save();
+        }
+        n
+    }
+
+    /// Redenumește o subcategorie a unei categorii, la toate lucrurile care o au (și când au mai multe). Numele unei
+    /// subcategorii existente le unește. Întoarce câte lucruri s-au schimbat.
+    pub fn rename_subcategory(&mut self, category: &str, old: &str, new: &str) -> usize {
+        let (cat_f, old_f, new) = (fold(category.trim()), fold(old.trim()), new.trim());
+        let mut n = 0;
+        for p in self.products.iter_mut().filter(|p| fold(p.categorie.trim()) == cat_f) {
+            let subs = crate::product::subcategories(&p.subcategorie);
+            if subs.iter().any(|s| fold(s) == old_f) {
+                let renamed: Vec<String> = subs.into_iter().map(|s| if fold(&s) == old_f { new.to_string() } else { s }).collect();
+                p.subcategorie = crate::product::subcategories(&renamed.join(",")).join(", ");
+                n += 1;
+            }
+        }
+        if n > 0 {
+            self.save();
+        }
+        n
+    }
+
     /// Categoria unui lucru era de fapt o locație: dacă lucrul n-are locație, o primește; categoria se golește
     /// (subcategoria, dacă era, urcă în locul ei).
     pub fn category_to_location(&mut self, id: u64) {
@@ -606,12 +639,17 @@ mod tests {
         assert_eq!(manager.rename_location("Curtia 02", "Cutia 02"), 2);
         assert!(manager.products().iter().all(|p| p.cutie == "Cutia 02"));
         manager.set_category(1, "Componente", "HDD-uri");
+        assert_eq!(manager.find_by_id(1).unwrap().subcategorie, "HDD-uri");
+        manager.set_category(2, "componente", "SSD-uri, HDD-uri");
+        assert_eq!(manager.rename_category("Componente", "Piese"), 2);
+        assert_eq!(manager.rename_subcategory("Piese", "hdd-uri", "SSD-uri"), 2);
+        assert_eq!(manager.find_by_id(1).unwrap().subcategorie, "SSD-uri");
+        assert_eq!(manager.find_by_id(2).unwrap().subcategorie, "SSD-uri");
         manager.add(Product { produs: "D".into(), categorie: "Cutia 02".into(), ..Default::default() });
         let d = manager.products().last().unwrap().id;
         manager.category_to_location(d);
         let d = manager.find_by_id(d).unwrap();
         assert_eq!((d.cutie.as_str(), d.categorie.as_str()), ("Cutia 02", ""));
-        assert_eq!(manager.find_by_id(1).unwrap().subcategorie, "HDD-uri");
         fs::remove_dir_all(&root).unwrap();
     }
 }
