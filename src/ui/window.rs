@@ -984,7 +984,8 @@ fn count_text(n: usize) -> String {
 }
 
 /// Doar la dezvoltare: RATRES_ALEGE=<nr> alege al n-lea rând din listă, RATRES_CAUTA=<text> caută,
-/// RATRES_CATEGORIE=<nr> alege categoria, RATRES_PNG=<fișier> face o captură a ferestrei și închide.
+/// RATRES_CATEGORIE=<nr> alege categoria, RATRES_PNG=<fișier> face o captură a ferestrei și închide
+/// (RATRES_SCARA=2 o face de două ori mai mare).
 #[cfg(debug_assertions)]
 fn probe(ui: &Rc<Ui>) {
     if std::env::var_os("RATRES_TEST").is_some() {
@@ -1009,8 +1010,11 @@ fn probe(ui: &Rc<Ui>) {
     let w = ui.window.clone();
     glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
         let (width, height) = (w.width(), w.height());
+        // RATRES_SCARA=2: captura de două ori mai mare, pentru ecranele dese (site, magazinele de aplicații)
+        let scale = std::env::var("RATRES_SCARA").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
         let paintable = gtk::WidgetPaintable::new(Some(&w));
         let snapshot = gtk::Snapshot::new();
+        snapshot.scale(scale, scale);
         paintable.snapshot(&snapshot, width as f64, height as f64);
         if let (Some(node), Some(renderer)) = (snapshot.to_node(), w.native().and_then(|n| n.renderer())) {
             let texture = renderer.render_texture(&node, None);
