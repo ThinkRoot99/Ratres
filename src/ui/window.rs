@@ -1,7 +1,7 @@
 //! Fereastra lui Ratres: categoriile în stânga, lista în mijloc, detaliile lucrului ales în dreapta,
 //! editabile pe loc și salvate singure. Totul merge și din tastatură.
 
-use crate::i18n::{ro, t};
+use crate::i18n::{quote, ro, t};
 use crate::product::{STARI, Product, fold};
 use crate::product_manager::{ProductManager, copy_image_to_app_folder, delete_orphaned_image};
 use adw::prelude::*;
@@ -617,7 +617,7 @@ impl Ui {
         let items = self.visible_items();
         let q = self.search.text().to_string();
         let title = if !q.trim().is_empty() {
-            format!("{} „{}”", t("Rezultate pentru", "Results for"), q.trim())
+            format!("{} {}", t("Rezultate pentru", "Results for"), quote(q.trim()))
         } else {
             match &*self.filter.borrow() {
                 Filter::All => t("Toate", "All items").to_string(),
@@ -822,7 +822,7 @@ impl Ui {
         let next = self.list.selected_row().and_then(|r| self.list.row_at_index(r.index() + 1).or_else(|| if r.index() > 0 { self.list.row_at_index(r.index() - 1) } else { None }));
         let next_id = next.and_then(|r| r.widget_name().parse::<u64>().ok());
         self.manager.borrow_mut().remove(p.id);
-        let name = if p.produs.trim().is_empty() { t("Lucrul fără nume", "The unnamed item").to_string() } else { format!("„{}”", p.produs.trim()) };
+        let name = if p.produs.trim().is_empty() { t("Lucrul fără nume", "The unnamed item").to_string() } else { quote(p.produs.trim()) };
         *self.last_deleted.borrow_mut() = Some(p);
         self.selected.set(next_id);
         self.refresh_sidebar();

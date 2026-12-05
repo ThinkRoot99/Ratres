@@ -10,6 +10,7 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 
 ### Fixed
 - **Searching for a whole location finds only that location**: "box 2" shows what is in Box 2, and "ram box 2" only the memory in it. Before, every word matched anywhere, so the "2" also found "2 TB", "250 GB" and "2 m". Locations of a single word ("Drawer") are still searched as ordinary words.
+- **English quotation marks in English**: the search title and the message after deleting an item used Romanian quotes („…”) in English too.
 
 ## [0.2.0] - 2026-12-05
 

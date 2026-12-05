@@ -20,3 +20,8 @@ pub fn ro() -> bool {
 pub fn t(ro_text: &'static str, en_text: &'static str) -> &'static str {
     if ro() { ro_text } else { en_text }
 }
+
+/// Un text între ghilimele, după limbă: „așa” în română, "like this" în engleză.
+pub fn quote(text: &str) -> String {
+    if ro() { format!("„{text}”") } else { format!("\"{text}\"") }
+}
