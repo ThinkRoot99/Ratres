@@ -1703,7 +1703,7 @@ impl Ui {
                 "Keep track of your things, hardware first: what you have and where it is. Built by Claude AI, tested by ThinkRoot.",
             ))
             .website("https://ratres.thinkopen.ro")
-            .support_url("mailto:ratres@thinkopen.ro")
+            .support_url("mailto:contact@thinkopen.ro")
             .issue_url("https://github.com/ThinkRoot99/Ratres/issues")
             .license_type(gtk::License::Gpl30)
             .build();

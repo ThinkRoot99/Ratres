@@ -6,6 +6,9 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 
 ## [Unreleased]
 
+### Changed
+- **Contact address**: all ThinkOpen projects now share one address, contact@thinkopen.ro (About → Support questions, the website).
+
 ## [0.3.0] - 2026-12-05
 
 ### Added
