@@ -6,6 +6,8 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 ### Added
 - **Several items at once**: Ctrl+click, Shift+click, Shift+↑/↓ or Ctrl+A select several items in the list. On the right, a panel changes them all in one go (category, subcategories, location, state, extra tags; only the fields you touch change) or deletes them. Undo brings them back.
 - **Labels by category**: QR code labels can now be printed by location or by category (each category with its subcategories and how many of each; items without a subcategory appear by name). Right-clicking a category or subcategory on the left has „Print the category's label…”.

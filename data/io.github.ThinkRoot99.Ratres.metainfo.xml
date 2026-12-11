@@ -27,6 +27,10 @@
       <li xml:lang="ro">Căutare peste tot, fără diacritice și fără litere mari</li>
       <li>Undo after deleting and full keyboard support</li>
       <li xml:lang="ro">Anulare după ștergere și folosire completă din tastatură</li>
+      <li>Several items changed or moved at once</li>
+      <li xml:lang="ro">Mai multe lucruri schimbate sau mutate deodată</li>
+      <li>QR code labels for boxes and categories, readable by any phone</li>
+      <li xml:lang="ro">Etichete cu cod QR pentru cutii și categorii, citite de orice telefon</li>
     </ul>
   </description>
 
@@ -71,6 +75,11 @@
   </keywords>
 
   <releases>
+    <release version="0.4.0" date="2026-12-11">
+      <description>
+        <p>Several items can be selected and changed, moved or deleted at once. QR code labels can be printed by location or by category, even without locations, and are simpler: a title, a small line and a larger code. Categories with subcategories collapse on the left. Search is more precise, Ctrl+Z also undoes big changes, the list is faster with many pictures, and the contact address is now contact@thinkopen.ro.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-05">
       <description>
         <p>Export and import (ZIP with pictures, CSV, JSON), printing the list, QR code labels for boxes, finding mistakes and suggesting categories, renaming and merging categories, subcategories and locations, location descriptions, several subcategories per item, a clearer menu and a key for every command.</p>
