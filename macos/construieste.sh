@@ -48,6 +48,7 @@ glib-compile-schemas "$R/share/glib-2.0/schemas"
 
 # modulele pentru poze (gdk-pixbuf) și pentru tipărire (GTK), dacă Homebrew le are ca fișiere separate
 PLUGINS=""
+ORIG=""
 PIXDIR=$(pkg-config --variable=gdk_pixbuf_moduledir gdk-pixbuf-2.0 || true)
 mkdir -p "$R/lib/gdk-pixbuf-2.0/loaders"
 # ale lui gdk-pixbuf (dacă are module separate) și cel pentru SVG, de la librsvg: fără el, iconițele din temă
@@ -55,7 +56,7 @@ mkdir -p "$R/lib/gdk-pixbuf-2.0/loaders"
 for d in "$PIXDIR" "$(brew --prefix librsvg)/lib/gdk-pixbuf-2.0/2.10.0/loaders"; do
     [ -n "$d" ] || continue
     for f in "$d"/*.so; do
-        [ -e "$f" ] && [ ! -e "$R/lib/gdk-pixbuf-2.0/loaders/$(basename "$f")" ] && cp "$f" "$R/lib/gdk-pixbuf-2.0/loaders/"
+        [ -e "$f" ] && [ ! -e "$R/lib/gdk-pixbuf-2.0/loaders/$(basename "$f")" ] && cp "$f" "$R/lib/gdk-pixbuf-2.0/loaders/" && ORIG="$ORIG $f"
     done
 done
 chmod -R u+w "$R/lib"
@@ -75,11 +76,12 @@ chmod -R u+w "$R/lib"
 # shellcheck disable=SC2086
 python3 macos/strange-biblioteci.py "$C/Frameworks" "$C/MacOS/ratres-bin" $PLUGINS
 
-# lista modulelor pentru poze, cu locul pachetului înlocuit la pornire (macos/Ratres)
-if ls "$R"/lib/gdk-pixbuf-2.0/loaders/*.so >/dev/null 2>&1; then
-    gdk-pixbuf-query-loaders "$R"/lib/gdk-pixbuf-2.0/loaders/*.so | sed "s|$R|@BUNDLE@|g" > "$R/lib/gdk-pixbuf-2.0/loaders.cache.in"
-else
-    : > "$R/lib/gdk-pixbuf-2.0/loaders.cache.in"
+# lista modulelor pentru poze: se face din modulele originale (cele din pachet nu se pot deschide de aici, căile lor
+# duc la Frameworks/ din Ratres.app), apoi căile lor devin @BUNDLE@, înlocuit la pornire (macos/Ratres)
+: > "$R/lib/gdk-pixbuf-2.0/loaders.cache.in"
+if [ -n "$ORIG" ]; then
+    # shellcheck disable=SC2086
+    gdk-pixbuf-query-loaders $ORIG | sed -E "s|^\"[^\"]*/([^/\"]+\.so)\"|\"@BUNDLE@/lib/gdk-pixbuf-2.0/loaders/\\1\"|" > "$R/lib/gdk-pixbuf-2.0/loaders.cache.in"
 fi
 echo "== lista modulelor pentru poze:"; grep '^"' "$R/lib/gdk-pixbuf-2.0/loaders.cache.in" || true
 echo "== iconițele din stânga, în pachet:"; find "$R/share/icons" -name 'folder-symbolic*' -o -name 'mark-location-symbolic*' -o -name 'folder-open-symbolic*' | sed "s|$R/||"
