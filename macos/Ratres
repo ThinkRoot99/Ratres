@@ -1,0 +1,21 @@
+#!/bin/sh
+# Pornirea lui Ratres.app: GTK și bibliotecile lui stau în pachet, nu în sistem, deci îi spunem unde le găsește.
+C="$(cd "$(dirname "$0")/.." && pwd)"
+R="$C/Resources"
+export XDG_DATA_DIRS="$R/share"
+export GSETTINGS_SCHEMA_DIR="$R/share/glib-2.0/schemas"
+export GTK_PATH="$R/lib/gtk-4.0"
+export GTK_EXE_PREFIX="$R"
+export GTK_DATA_PREFIX="$R"
+# Lista modulelor pentru poze are căi absolute: o facem din nou, cu locul de acum al pachetului.
+CACHE="$HOME/Library/Caches/io.github.ThinkRoot99.Ratres"
+mkdir -p "$CACHE"
+sed "s|@BUNDLE@|$R|g" "$R/lib/gdk-pixbuf-2.0/loaders.cache.in" > "$CACHE/loaders.cache"
+export GDK_PIXBUF_MODULE_FILE="$CACHE/loaders.cache"
+export GDK_PIXBUF_MODULEDIR="$R/lib/gdk-pixbuf-2.0/loaders"
+# Aplicațiile pornite din Finder n-au LANG: limba se ia din setările macOS (prima limbă preferată).
+if [ -z "${LANG:-}${LC_ALL:-}${RATRES_LIMBA:-}" ]; then
+    first=$(defaults read -g AppleLanguages 2>/dev/null | sed -n '2s/[^A-Za-z-]//gp')
+    case "$first" in ro*) export RATRES_LIMBA=ro ;; *) export RATRES_LIMBA=en ;; esac
+fi
+exec "$C/MacOS/ratres-bin" "$@"

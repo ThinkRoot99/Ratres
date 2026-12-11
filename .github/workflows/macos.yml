@@ -1,0 +1,46 @@
+# Ratres pentru macOS: construiește .dmg-ul pe un Mac din GitHub Actions, îl pornește o dată și face o captură.
+# Se pornește de mână (Actions → macOS → Run workflow) sau la o etichetă v*; .dmg-ul și captura rămân la „Artifacts”.
+name: macOS
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+jobs:
+  dmg:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Biblioteci (Homebrew)
+        run: brew install gtk4 libadwaita adwaita-icon-theme hicolor-icon-theme librsvg dylibbundler pkgconf
+      - name: Versiuni
+        run: pkg-config --modversion gtk4 libadwaita-1 && rustc --version && sw_vers
+      - name: Construiește
+        run: sh macos/construieste.sh
+      - name: Pornește din .dmg și fă o captură
+        run: |
+          set -x
+          hdiutil attach macos/Ratres-*.dmg -mountpoint /tmp/ratres-dmg -nobrowse
+          cp -R /tmp/ratres-dmg/Ratres.app /Applications/
+          hdiutil detach /tmp/ratres-dmg
+          # o listă mică, cu o poză, ca să se vadă și miniaturile
+          mkdir -p ~/.ratres/images
+          rsvg-convert -w 256 -h 256 data/icons/hicolor/scalable/apps/io.github.ThinkRoot99.Ratres.svg -o ~/.ratres/images/sertar.png
+          sips -s format jpeg ~/.ratres/images/sertar.png --out ~/.ratres/images/sertar.jpg >/dev/null
+          printf '%s' '[{"id":1,"produs":"Dulăpior cu sertare","cutie":"Cutia 1","categorie":"Mobilă","subcategorie":"Sertare","cantitate":2,"stare":"nou","tag_uri":["lemn"],"cale_imagine":"images/sertar.jpg","note":"Proba de pe macOS."},{"id":2,"produs":"SSD Samsung 870 EVO 1 TB","cutie":"Cutia 2","categorie":"Componente","subcategorie":"SSD-uri","tag_uri":["sata"],"cale_imagine":"images/sertar.png"}]' > ~/.ratres/products.json
+          open -n /Applications/Ratres.app
+          sleep 15
+          pgrep -fl ratres-bin
+          screencapture -x captura-macos.png
+          pkill -f ratres-bin || true
+          ls -la ~/Library/Caches/io.github.ThinkRoot99.Ratres/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ratres-${{ matrix.os }}
+          path: |
+            macos/Ratres-*.dmg
+            captura-macos.png

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Ratres</string>
+  <key>CFBundleDisplayName</key><string>Ratres</string>
+  <key>CFBundleIdentifier</key><string>io.github.ThinkRoot99.Ratres</string>
+  <key>CFBundleExecutable</key><string>Ratres</string>
+  <key>CFBundleIconFile</key><string>Ratres</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>@VER@</string>
+  <key>CFBundleVersion</key><string>@VER@</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>ro</string></array>
+  <key>LSMinimumSystemVersion</key><string>@MINOS@</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>© 2026 ThinkRoot, GPL-3.0-or-later</string>
+</dict>
+</plist>

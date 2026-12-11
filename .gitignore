@@ -10,3 +10,5 @@ appimage/unelte/
 appimage/build/
 appimage/*.AppImage
 appimage/*.zsync
+macos/build/
+macos/*.dmg
