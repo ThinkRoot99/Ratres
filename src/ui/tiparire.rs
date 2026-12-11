@@ -67,14 +67,17 @@ fn paginate(lines: Vec<Line>, height: f64) -> Vec<Vec<Line>> {
 }
 
 fn text(cr: &cairo::Context, ctx: &gtk::PrintContext, s: &str, font: &str, x: f64, y: f64, w: f64, right: bool, gray: bool) {
+    text_aligned(cr, ctx, s, font, x, y, w, if right { pango::Alignment::Right } else { pango::Alignment::Left }, gray);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn text_aligned(cr: &cairo::Context, ctx: &gtk::PrintContext, s: &str, font: &str, x: f64, y: f64, w: f64, align: pango::Alignment, gray: bool) {
     let layout = ctx.create_pango_layout();
     layout.set_font_description(Some(&pango::FontDescription::from_string(font)));
     layout.set_text(s);
     layout.set_width((w * pango::SCALE as f64) as i32);
     layout.set_ellipsize(pango::EllipsizeMode::End);
-    if right {
-        layout.set_alignment(pango::Alignment::Right);
-    }
+    layout.set_alignment(align);
     let shade = if gray { 0.38 } else { 0.0 };
     cr.set_source_rgb(shade, shade, shade);
     cr.move_to(x, y);
@@ -239,10 +242,10 @@ pub fn print_labels(window: &impl IsA<gtk::Window>, labels: Vec<Label>, pdf: Opt
             let _ = cr.stroke();
             cr.set_dash(&[], 0.0);
 
-            text(&cr, ctx, title, "Sans Bold 20", x + pad, y + pad - 2.0, w - 2.0 * pad, false, false);
+            text_aligned(&cr, ctx, title, "Sans Bold 20", x + pad, y + pad - 2.0, w - 2.0 * pad, pango::Alignment::Center, false);
             let mut top = y + pad + 30.0;
             if !small.trim().is_empty() {
-                text(&cr, ctx, small.trim(), "Sans 9", x + pad, top - 2.0, w - 2.0 * pad, false, true);
+                text_aligned(&cr, ctx, small.trim(), "Sans 9", x + pad, top - 2.0, w - 2.0 * pad, pango::Alignment::Center, true);
                 top += 14.0;
             }
             // codul, cât încape, la mijloc

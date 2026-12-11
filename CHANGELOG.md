@@ -11,7 +11,7 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 - **Collapsible categories**: on the left, categories with subcategories are collapsed, with an arrow. Picking a category opens it and closes the others; the arrow, ← and → (or + and −) open and close one without changing the selection.
 
 ### Changed
-- **Simpler labels**: a label now has only the title in large type, a small line under it (on a location's label, the categories in it; on a category's label, the locations of its items) and a larger QR code. What is inside, and the location's description, are only in the code.
+- **Simpler labels**: a label now has only the title in large type, centered, a small centered line under it (on a location's label, the categories in it; on a category's label, the locations of its items) and a larger QR code. What is inside, and the location's description, are only in the code.
 
 ### Fixed
 - Long item names are shortened inside the QR code, so a label with many lines stays readable by a phone.
