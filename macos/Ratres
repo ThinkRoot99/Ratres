@@ -13,6 +13,11 @@ mkdir -p "$CACHE"
 sed "s|@BUNDLE@|$R|g" "$R/lib/gdk-pixbuf-2.0/loaders.cache.in" > "$CACHE/loaders.cache"
 export GDK_PIXBUF_MODULE_FILE="$CACHE/loaders.cache"
 export GDK_PIXBUF_MODULEDIR="$R/lib/gdk-pixbuf-2.0/loaders"
+# Pe Mac-urile cu Intel, desenarea prin OpenGL poate lăsa fereastra neagră; pentru o aplicație ca Ratres, desenarea fără
+# placă video (cairo) e destul de rapidă. Se poate schimba cu GSK_RENDERER=gl.
+if [ "$(uname -m)" = x86_64 ] && [ -z "${GSK_RENDERER:-}" ]; then
+    export GSK_RENDERER=cairo
+fi
 # Aplicațiile pornite din Finder n-au LANG: limba se ia din setările macOS (prima limbă preferată).
 if [ -z "${LANG:-}${LC_ALL:-}${RATRES_LIMBA:-}" ]; then
     first=$(defaults read -g AppleLanguages 2>/dev/null | sed -n '2s/[^A-Za-z-]//gp')
