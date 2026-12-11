@@ -50,10 +50,15 @@ glib-compile-schemas "$R/share/glib-2.0/schemas"
 PLUGINS=""
 PIXDIR=$(pkg-config --variable=gdk_pixbuf_moduledir gdk-pixbuf-2.0 || true)
 mkdir -p "$R/lib/gdk-pixbuf-2.0/loaders"
-if [ -n "$PIXDIR" ] && ls "$PIXDIR"/*.so >/dev/null 2>&1; then
-    cp "$PIXDIR"/*.so "$R/lib/gdk-pixbuf-2.0/loaders/"
+# ale lui gdk-pixbuf (dacă are module separate) și cel pentru SVG, de la librsvg: fără el, iconițele din temă
+# (fișiere .svg) nu se văd
+for d in "$PIXDIR" "$(brew --prefix librsvg)/lib/gdk-pixbuf-2.0/2.10.0/loaders"; do
+    [ -n "$d" ] && ls "$d"/*.so >/dev/null 2>&1 && cp "$d"/*.so "$R/lib/gdk-pixbuf-2.0/loaders/"
+done
+if ls "$R"/lib/gdk-pixbuf-2.0/loaders/*.so >/dev/null 2>&1; then
     for f in "$R"/lib/gdk-pixbuf-2.0/loaders/*.so; do PLUGINS="$PLUGINS $f"; done
 fi
+echo "module pentru poze: $(ls "$R/lib/gdk-pixbuf-2.0/loaders/" | tr '\n' ' ')"
 PB="$(brew --prefix gtk4)/lib/gtk-4.0/4.0.0/printbackends"
 if ls "$PB"/*.so >/dev/null 2>&1; then
     mkdir -p "$R/lib/gtk-4.0/4.0.0/printbackends"
@@ -72,6 +77,7 @@ if ls "$R"/lib/gdk-pixbuf-2.0/loaders/*.so >/dev/null 2>&1; then
 else
     : > "$R/lib/gdk-pixbuf-2.0/loaders.cache.in"
 fi
+grep -c '^"@BUNDLE@' "$R/lib/gdk-pixbuf-2.0/loaders.cache.in" | sed 's/^/module în listă: /' || true
 
 # Pe Apple Silicon, orice bibliotecă schimbată trebuie semnată din nou (semnătură locală, fără cont Apple).
 codesign --force --deep --sign - "$APP"

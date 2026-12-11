@@ -25,3 +25,13 @@ pub fn t(ro_text: &'static str, en_text: &'static str) -> &'static str {
 pub fn quote(text: &str) -> String {
     if ro() { format!("„{text}”") } else { format!("\"{text}\"") }
 }
+
+/// Tastele scrise în texte: „Ctrl+” pe Linux, „⌘” pe macOS (unde scurtăturile merg cu Cmd).
+pub fn keys(text: &str) -> String {
+    if cfg!(target_os = "macos") { text.replace("Ctrl+", "⌘") } else { text.to_string() }
+}
+
+/// Tasta principală a scurtăturilor ținută apăsată: Ctrl pe Linux, Cmd pe macOS.
+pub fn primary(mods: gtk::gdk::ModifierType) -> bool {
+    mods.contains(if cfg!(target_os = "macos") { gtk::gdk::ModifierType::META_MASK } else { gtk::gdk::ModifierType::CONTROL_MASK })
+}

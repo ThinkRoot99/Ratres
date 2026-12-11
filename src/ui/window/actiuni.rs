@@ -57,22 +57,22 @@ pub(super) fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::F
         }
     });
     if let Some(app) = w.application() {
-        app.set_accels_for_action("win.print", &["<Control>p"]);
-        app.set_accels_for_action("win.import", &["<Control>o"]);
-        app.set_accels_for_action("win.export", &["<Control>e"]);
-        app.set_accels_for_action("win.export-csv", &["<Control><Shift>e"]);
-        app.set_accels_for_action("win.export-json", &["<Control><Shift>j"]);
-        app.set_accels_for_action("win.print-labels", &["<Control><Shift>p"]);
-        app.set_accels_for_action("win.tidy", &["<Control>t"]);
+        app.set_accels_for_action("win.print", &["<Primary>p"]);
+        app.set_accels_for_action("win.import", &["<Primary>o"]);
+        app.set_accels_for_action("win.export", &["<Primary>e"]);
+        app.set_accels_for_action("win.export-csv", &["<Primary><Shift>e"]);
+        app.set_accels_for_action("win.export-json", &["<Primary><Shift>j"]);
+        app.set_accels_for_action("win.print-labels", &["<Primary><Shift>p"]);
+        app.set_accels_for_action("win.tidy", &["<Primary>t"]);
         app.set_accels_for_action("win.edit-location", &["<Shift>F2"]);
         app.set_accels_for_action("win.maximize", &["F11"]);
         app.set_accels_for_action("win.fullscreen", &["<Shift>F11"]);
         app.set_accels_for_action("win.help", &["F1"]);
-        app.set_accels_for_action("win.quit", &["<Control>q"]);
-        app.set_accels_for_action("win.new", &["<Control>n"]);
-        app.set_accels_for_action("win.undo", &["<Control>z"]);
-        app.set_accels_for_action("win.search", &["<Control>f"]);
-        app.set_accels_for_action("win.shortcuts", &["<Control>question", "<Control>slash"]);
+        app.set_accels_for_action("win.quit", &["<Primary>q"]);
+        app.set_accels_for_action("win.new", &["<Primary>n"]);
+        app.set_accels_for_action("win.undo", &["<Primary>z"]);
+        app.set_accels_for_action("win.search", &["<Primary>f"]);
+        app.set_accels_for_action("win.shortcuts", &["<Primary>question", "<Primary>slash"]);
     }
 
     // clic dreapta pe o categorie, subcategorie sau locație (sau tasta Meniu / Shift+F10 pe ea): redenumește, etichetă
@@ -272,7 +272,7 @@ pub(super) fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::F
             let f = gtk::prelude::GtkWindowExt::focus(&ui.window);
             eprintln!("TASTA {} {mods:?} focus={:?}", key.name().unwrap_or_default(), f.map(|w| format!("{} {}", w.type_().name(), w.widget_name())));
         }
-        let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
+        let ctrl = crate::i18n::primary(mods);
         let in_list = gtk::prelude::GtkWindowExt::focus(&ui.window).is_some_and(|f| f.is_ancestor(&ui.list) || f == *ui.list.upcast_ref::<gtk::Widget>());
         match key {
             gdk::Key::Delete | gdk::Key::KP_Delete if in_list => {

@@ -114,13 +114,13 @@ pub fn build(app: &adw::Application) {
     let header = adw::HeaderBar::new();
     let add = gtk::Button::builder()
         .icon_name("list-add-symbolic")
-        .tooltip_text(format!("{} (Ctrl+N)", t("Lucru nou", "New item")))
+        .tooltip_text(crate::i18n::keys(&format!("{} (Ctrl+N)", t("Lucru nou", "New item"))))
         .action_name("win.new")
         .build();
     add.add_css_class("suggested-action");
     header.pack_start(&add);
     let search = gtk::SearchEntry::builder()
-        .placeholder_text(t("Caută în tot: nume, locație, categorie, etichete (Ctrl+F)", "Search everything: name, location, category, tags (Ctrl+F)"))
+        .placeholder_text(crate::i18n::keys(t("Caută în tot: nume, locație, categorie, etichete (Ctrl+F)", "Search everything: name, location, category, tags (Ctrl+F)")))
         .width_request(460)
         .build();
     header.set_title_widget(Some(&search));
@@ -195,7 +195,7 @@ pub fn build(app: &adw::Application) {
     let list_empty = adw::StatusPage::builder()
         .icon_name("edit-find-symbolic")
         .title(t("Nimic aici", "Nothing here"))
-        .description(t("Încearcă alt cuvânt sau altă categorie, ori adaugă un lucru nou cu Ctrl+N.", "Try another word or category, or add a new item with Ctrl+N."))
+        .description(crate::i18n::keys(t("Încearcă alt cuvânt sau altă categorie, ori adaugă un lucru nou cu Ctrl+N.", "Try another word or category, or add a new item with Ctrl+N.")))
         .build();
     list_empty.add_css_class("compact");
     let list_stack = gtk::Stack::new();
@@ -271,7 +271,7 @@ pub fn build(app: &adw::Application) {
     let detail_empty = adw::StatusPage::builder()
         .icon_name("io.github.ThinkRoot99.Ratres")
         .title(t("Alege un lucru din listă", "Pick an item from the list"))
-        .description(t("Detaliile lui apar aici și le poți schimba pe loc. Lucru nou: Ctrl+N.", "Its details show here, and you can change them right away. New item: Ctrl+N."))
+        .description(crate::i18n::keys(t("Detaliile lui apar aici și le poți schimba pe loc. Lucru nou: Ctrl+N.", "Its details show here, and you can change them right away. New item: Ctrl+N.")))
         .build();
     let detail_stack = gtk::Stack::new();
     detail_stack.add_named(&detail_empty, Some("empty"));
