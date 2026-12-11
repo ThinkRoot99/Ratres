@@ -56,10 +56,17 @@ pub(super) fn probe(ui: &Rc<Ui>) {
     if let Ok(q) = std::env::var("RATRES_CAUTA") {
         ui.search.set_text(&q);
     }
-    if let Ok(n) = std::env::var("RATRES_ALEGE").map(|v| v.parse::<i32>().unwrap_or(0))
-        && let Some(r) = ui.list.row_at_index(n)
-    {
-        ui.select_only(&r);
+    // RATRES_ALEGE=2 alege al treilea rând; RATRES_ALEGE=0,2,3 alege mai multe deodată
+    if let Ok(v) = std::env::var("RATRES_ALEGE") {
+        for (k, n) in v.split(',').filter_map(|n| n.trim().parse::<i32>().ok()).enumerate() {
+            if let Some(r) = ui.list.row_at_index(n) {
+                if k == 0 {
+                    ui.select_only(&r);
+                } else {
+                    ui.list.select_row(Some(&r));
+                }
+            }
+        }
     }
     if std::env::var_os("RATRES_SCURTATURI").is_some() {
         ui.show_shortcuts();
