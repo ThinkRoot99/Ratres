@@ -275,7 +275,12 @@ pub(super) fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::F
         let ctrl = crate::i18n::primary(mods);
         let in_list = gtk::prelude::GtkWindowExt::focus(&ui.window).is_some_and(|f| f.is_ancestor(&ui.list) || f == *ui.list.upcast_ref::<gtk::Widget>());
         match key {
+            // pe Mac, tasta „delete” trimite BackSpace
             gdk::Key::Delete | gdk::Key::KP_Delete if in_list => {
+                ui.delete_selected();
+                glib::Propagation::Stop
+            }
+            gdk::Key::BackSpace if in_list && cfg!(target_os = "macos") => {
                 ui.delete_selected();
                 glib::Propagation::Stop
             }
