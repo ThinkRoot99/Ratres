@@ -6,14 +6,15 @@ The name is "sertar" (Romanian for *drawer*) written backwards.
 
 Ratres is built by Claude, the AI made by Anthropic, and tested by ThinkRoot. It is a [ThinkOpen](https://thinkopen.ro) project.
 
-> **Status:** Ratres grew out of RootStock (and, before it, ProductApp in Java). Version 0.2.0 was the first public one; 0.3.0 adds import and export (ZIP with pictures, CSV, JSON), printing the list, QR code labels for your boxes, and tools that keep categories and locations in order.
+> **Status:** Ratres grew out of RootStock (and, before it, ProductApp in Java). Version 0.2.0 was the first public one; 0.3.0 added import and export, printing and QR code labels; 0.4.0 changes several items at once, prints labels by category too and makes search more precise.
 
 ## What it does
 
 - **Every item** with its name, category and subcategories, location, quantity, state, tags, notes and a picture.
-- **Search** as you type, with or without diacritics; the whole name of a location ("box 2") shows only what is in it.
+- **Search** as you type, with or without diacritics, from the start of words and with whole numbers; the whole name of a location ("box 2") shows only what is in it.
+- **Several items at once**: select them with Ctrl+click, Shift+click or Ctrl+A, then change their category, location, state or tags in one go, or delete them.
 - **Import and export**: the whole list with pictures (ZIP), a table for LibreOffice or Excel (CSV), the data for other programs (JSON). Import also takes a table made by hand or a list from RootStock.
-- **Print** what the list shows, grouped by location, or **QR code labels** for your boxes: any phone camera reads them, without an app and without the internet.
+- **Print** what the list shows, grouped by location, or **QR code labels** by location or by category: a title, a small line and a code that holds what is inside, as plain text read without the internet.
 - **Order with less work**: typos in location names, suggested categories, renaming and merging categories, subcategories and locations. Every big change can be undone.
 - **Keyboard first**: every command has a key; the shortcuts window (<kbd>Ctrl</kbd>+<kbd>?</kbd>) lists them all.
 - Romanian and English, following your system language.
