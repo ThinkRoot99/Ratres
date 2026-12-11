@@ -6,7 +6,7 @@ The name is "sertar" (Romanian for *drawer*) written backwards.
 
 Ratres is built by Claude, the AI made by Anthropic, and tested by ThinkRoot. It is a [ThinkOpen](https://thinkopen.ro) project.
 
-> **Status:** Ratres grew out of RootStock (and, before it, ProductApp in Java). Version 0.2.0 was the first public one; 0.3.0 added import and export, printing and QR code labels; 0.4.0 changes several items at once, prints labels by category too and makes search more precise.
+> **Status:** Ratres grew out of RootStock (and, before it, ProductApp in Java). Version 0.2.0 was the first public one; 0.3.0 added import and export, printing and QR code labels; 0.4.0 changes several items at once, prints labels by category too and makes search more precise; 0.5.0 makes copies of items.
 
 ## What it does
 

@@ -75,6 +75,11 @@
   </keywords>
 
   <releases>
+    <release version="0.5.0" date="2026-12-11">
+      <description>
+        <p>A copy of an item with Ctrl+D, the new Make a copy button or the menu: all the fields and the picture, with the name ready to change. With several items selected, each gets a copy and the copies stay selected; Undo removes them.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-11">
       <description>
         <p>Several items can be selected and changed, moved or deleted at once. QR code labels can be printed by location or by category, even without locations, and are simpler: a title, a small line and a larger code. Categories with subcategories collapse on the left. Search is more precise, Ctrl+Z also undoes big changes, the list is faster with many pictures, and the contact address is now contact@thinkopen.ro.</p>
