@@ -41,8 +41,13 @@ cp -R "$BREW/share/icons/hicolor" "$R/share/icons/"
 install -m644 "$SVG" "$R/share/icons/hicolor/scalable/apps/"
 mkdir -p "$R/share/icons/hicolor/symbolic/apps"
 install -m644 data/icons/hicolor/symbolic/apps/io.github.ThinkRoot99.Ratres-symbolic.svg "$R/share/icons/hicolor/symbolic/apps/"
-gtk4-update-icon-cache -q -t -f "$R/share/icons/hicolor" || true
-gtk4-update-icon-cache -q -t -f "$R/share/icons/Adwaita" || true
+# fișierele din Homebrew vin doar cu drept de citire, iar icon-theme.cache din Homebrew e vechi (trimite la fișiere
+# care nu mai există, deci GTK nu mai găsea iconițele din stânga): îl facem din nou
+chmod -R u+w "$R/share"
+for t in Adwaita hicolor; do
+    rm -f "$R/share/icons/$t/icon-theme.cache"
+    gtk4-update-icon-cache -q -t -f "$R/share/icons/$t"
+done
 cp "$BREW/share/glib-2.0/schemas/"*.xml "$R/share/glib-2.0/schemas/" 2>/dev/null || true
 glib-compile-schemas "$R/share/glib-2.0/schemas"
 
