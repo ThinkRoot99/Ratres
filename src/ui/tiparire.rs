@@ -187,8 +187,9 @@ pub fn print(window: &impl IsA<gtk::Window>, title: String, products: Vec<Produc
 
 // ---------- etichetele pentru cutii
 
-/// O etichetă: numele locației, descrierea ei (poate fi goală) și ce e în ea (fel de lucruri, bucăți).
-pub type Label = (String, String, Vec<(String, u32)>);
+/// O etichetă: titlul (locația sau categoria), rândul mic de sub el (categoriile din locație, sau locațiile
+/// categoriei; poate fi gol), descrierea locației (intră doar în cod) și rezumatul (doar în cod).
+pub type Label = (String, String, String, Vec<(String, u32)>);
 
 const LABEL_COLS: usize = 2;
 const LABEL_ROWS: usize = 4;
@@ -213,8 +214,9 @@ fn draw_qr(cr: &cairo::Context, text: &str, x: f64, y: f64, size: f64) {
     let _ = cr.fill();
 }
 
-/// Tipărește etichetele, câte opt pe o foaie A4, cu linii punctate pentru tăiat. Fiecare are numele locației mare,
-/// codul QR cu rezumatul (se citește cu orice telefon, fără aplicație și fără internet) și același rezumat în clar.
+/// Tipărește etichetele, câte opt pe o foaie A4, cu linii punctate pentru tăiat. Pe fiecare: titlul mare, un rând
+/// mic cu cealaltă parte (locațiile unei categorii sau categoriile unei locații) și codul QR, cât mai mare. Ce e
+/// înăuntru stă doar în cod.
 pub fn print_labels(window: &impl IsA<gtk::Window>, labels: Vec<Label>, pdf: Option<std::path::PathBuf>) {
     let op = gtk::PrintOperation::new();
     op.set_unit(gtk::Unit::Points);
@@ -226,7 +228,7 @@ pub fn print_labels(window: &impl IsA<gtk::Window>, labels: Vec<Label>, pdf: Opt
         let cr = ctx.cairo_context();
         let (w, h) = (ctx.width() / LABEL_COLS as f64, ctx.height() / LABEL_ROWS as f64);
         let pad = 14.0;
-        for (k, (name, description, summary)) in labels.iter().skip(n as usize * per_page).take(per_page).enumerate() {
+        for (k, (title, small, description, summary)) in labels.iter().skip(n as usize * per_page).take(per_page).enumerate() {
             let x = (k % LABEL_COLS) as f64 * w;
             let y = (k / LABEL_COLS) as f64 * h;
             // conturul, punctat, pentru tăiat
@@ -237,34 +239,15 @@ pub fn print_labels(window: &impl IsA<gtk::Window>, labels: Vec<Label>, pdf: Opt
             let _ = cr.stroke();
             cr.set_dash(&[], 0.0);
 
-            text(&cr, ctx, name, "Sans Bold 20", x + pad, y + pad - 2.0, w - 2.0 * pad, false, false);
-            let mut top = y + pad + 34.0;
-            if !description.trim().is_empty() {
-                text(&cr, ctx, description.trim(), "Sans Italic 10", x + pad, top - 6.0, w - 2.0 * pad, false, true);
+            text(&cr, ctx, title, "Sans Bold 20", x + pad, y + pad - 2.0, w - 2.0 * pad, false, false);
+            let mut top = y + pad + 30.0;
+            if !small.trim().is_empty() {
+                text(&cr, ctx, small.trim(), "Sans 9", x + pad, top - 2.0, w - 2.0 * pad, false, true);
                 top += 14.0;
             }
-            let qr_size = (h - (top - y) - pad).min(w * 0.46);
-            draw_qr(&cr, &crate::ordine::qr_text(name, description, summary), x + pad - 6.0, top - 4.0, qr_size);
-            // același rezumat, în clar, lângă cod
-            let tx = x + pad + qr_size + 4.0;
-            let tw = w - (tx - x) - pad;
-            let line_h = 13.0;
-            let room = ((y + h - pad - top) / line_h).floor() as usize;
-                        let mut shown = 0;
-            for (i, (kind, count)) in summary.iter().enumerate() {
-                if i + 1 >= room && i + 1 < summary.len() {
-                    let rest: u32 = summary[i..].iter().map(|e| e.1).sum();
-                    let more = if ro() { format!("și încă {rest}") } else { format!("and {rest} more") };
-                    text(&cr, ctx, &more, "Sans Italic 8.5", tx, top + i as f64 * line_h, tw, false, true);
-                    break;
-                }
-                text(&cr, ctx, kind, "Sans 9", tx, top + i as f64 * line_h, tw - 26.0, false, false);
-                text(&cr, ctx, &count.to_string(), "Sans Bold 9", tx + tw - 26.0, top + i as f64 * line_h, 26.0, true, false);
-                shown += 1;
-            }
-            if shown == 0 {
-                text(&cr, ctx, t("(goală)", "(empty)"), "Sans Italic 9", tx, top, tw, false, true);
-            }
+            // codul, cât încape, la mijloc
+            let qr_size = (y + h - pad + 4.0 - top).min(w - 2.0 * pad);
+            draw_qr(&cr, &crate::ordine::qr_text(title, description, summary), x + (w - qr_size) / 2.0, top, qr_size);
         }
     });
     let parent = window.clone().upcast::<gtk::Window>();

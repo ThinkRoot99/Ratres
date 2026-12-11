@@ -1575,13 +1575,16 @@ impl Ui {
     /// Etichetele pentru locațiile date: nume, descriere, rezumat.
     fn labels(&self, products: &[Product], names: Vec<String>) -> Vec<super::tiparire::Label> {
         let d = self.descriptions.borrow();
-        names.into_iter().map(|l| (l.clone(), d.get(&l).unwrap_or_default().to_string(), crate::ordine::location_summary(products, &l))).collect()
+        names
+            .into_iter()
+            .map(|l| (l.clone(), crate::ordine::categories_in(products, &l), d.get(&l).unwrap_or_default().to_string(), crate::ordine::location_summary(products, &l)))
+            .collect()
     }
 
     /// Etichetele pe categorii: numele categoriei mare, iar în cod și în clar subcategoriile cu bucățile lor
     /// (lucrurile fără subcategorie, cu numele lor).
     fn category_labels(&self, products: &[Product], names: Vec<String>) -> Vec<super::tiparire::Label> {
-        names.into_iter().map(|c| (c.clone(), String::new(), crate::ordine::category_summary(products, &c))).collect()
+        names.into_iter().map(|c| (c.clone(), crate::ordine::locations_in(products, &c), String::new(), crate::ordine::category_summary(products, &c))).collect()
     }
 
     /// Eticheta intrării alese în stânga (din meniul de clic dreapta): locația, sau categoria (și pentru o subcategorie).

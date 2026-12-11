@@ -264,6 +264,33 @@ pub fn category_summary(products: &[Product], category: &str) -> Vec<(String, u3
     out
 }
 
+/// Valorile dintr-un câmp ale lucrurilor alese, fără repetări, cele mai dese întâi, despărțite prin virgulă.
+fn distinct(products: &[Product], keep: impl Fn(&Product) -> bool, value: impl Fn(&Product) -> &str) -> String {
+    let mut out: Vec<(String, usize)> = Vec::new();
+    for p in products.iter().filter(|p| keep(p)) {
+        let v = value(p).trim();
+        if v.is_empty() {
+            continue;
+        }
+        match out.iter_mut().find(|(k, _)| fold(k) == fold(v)) {
+            Some(e) => e.1 += 1,
+            None => out.push((v.to_string(), 1)),
+        }
+    }
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| fold(&a.0).cmp(&fold(&b.0))));
+    out.into_iter().map(|(k, _)| k).collect::<Vec<_>>().join(", ")
+}
+
+/// Rândul mic de pe eticheta unei locații: categoriile lucrurilor din ea.
+pub fn categories_in(products: &[Product], location: &str) -> String {
+    distinct(products, |p| fold(p.cutie.trim()) == fold(location.trim()), |p| p.categorie.as_str())
+}
+
+/// Rândul mic de pe eticheta unei categorii: locațiile în care sunt lucrurile ei (gol dacă n-au locație).
+pub fn locations_in(products: &[Product], category: &str) -> String {
+    distinct(products, |p| fold(p.categorie.trim()) == fold(category.trim()), |p| p.cutie.as_str())
+}
+
 /// Cel mult atâtea rânduri în codul QR; restul se adună într-un rând „și încă …”, ca un cod să rămână ușor de citit.
 pub const QR_LINES: usize = 12;
 
@@ -381,6 +408,10 @@ mod tests {
         let names = |v: Vec<(String, u32)>| v.into_iter().map(|(k, n)| format!("{k} ({n})")).collect::<Vec<_>>();
         assert_eq!(names(category_summary(&list, "stocare")), ["HDD (2)", "SSD (1)", "Stick 32 GB (1)"]);
         assert_eq!(names(category_summary(&list, "Periferice")), ["Mouse (1)"]);
+        assert_eq!(locations_in(&list, "Stocare"), "");
+        let placed = vec![p(1, "WD", "Cutia 2", "Stocare", "HDD"), p(2, "SSD", "Cutia 1", "Stocare", ""), p(3, "Seagate", "Cutia 2", "Stocare", ""), p(4, "Mouse", "Cutia 1", "Periferice", "")];
+        assert_eq!(locations_in(&placed, "stocare"), "Cutia 2, Cutia 1");
+        assert_eq!(categories_in(&placed, "Cutia 1"), "Periferice, Stocare");
         let long = vec![("Cablu ethernet Cat 8 ARISKEEN 20 metri, 40 Gbps".to_string(), 1)];
         assert_eq!(qr_text("Cabluri", "", &long), "Cabluri\nCablu ethernet Cat 8 ARISKE… (1)");
         assert_eq!(qr_text("Cutia 1", " piese vechi ", &s[..1]), "Cutia 1\npiese vechi\nHDD-uri (4)");
