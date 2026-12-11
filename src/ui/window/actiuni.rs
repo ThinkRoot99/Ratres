@@ -25,6 +25,7 @@ pub(super) fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::F
     let action = |name: &str, f: fn(&Rc<Ui>)| add(ui, name, f);
     action("new", |ui| ui.new_item());
     action("delete", |ui| ui.delete_selected());
+    action("duplicate", |ui| ui.duplicate_selected());
     action("undo", |ui| ui.undo());
     action("search", |ui| {
         ui.search.grab_focus();
@@ -70,6 +71,7 @@ pub(super) fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::F
         app.set_accels_for_action("win.help", &["F1"]);
         app.set_accels_for_action("win.quit", &["<Primary>q"]);
         app.set_accels_for_action("win.new", &["<Primary>n"]);
+        app.set_accels_for_action("win.duplicate", &["<Primary>d"]);
         app.set_accels_for_action("win.undo", &["<Primary>z"]);
         app.set_accels_for_action("win.search", &["<Primary>f"]);
         app.set_accels_for_action("win.shortcuts", &["<Primary>question", "<Primary>slash"]);

@@ -10,6 +10,7 @@ impl Ui {
                 t("Lucrurile", "Items"),
                 &[
                     (t("Lucru nou", "New item"), "<Primary>n"),
+                    (t("Fă o copie a lucrului ales (sau a celor alese)", "Copy the selected item (or items)"), "<Primary>d"),
                     (t("Editează lucrul ales (la Nume)", "Edit the selected item (Name)"), "F2"),
                     (t("Înapoi în listă", "Back to the list"), "Escape"),
                     (t("Prin listă", "Through the list"), "Up Down"),

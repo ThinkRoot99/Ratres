@@ -203,6 +203,24 @@ impl ProductManager {
         n
     }
 
+    /// Face câte o copie a fiecărui lucru dat, cu `suffix` adăugat la nume (aceeași poză, aceleași câmpuri),
+    /// și salvează o singură dată. Întoarce id-urile copiilor, în ordinea dată.
+    pub fn duplicate(&mut self, ids: &[u64], suffix: &str) -> Vec<u64> {
+        let copies: Vec<Product> = ids.iter().filter_map(|id| self.find_by_id(*id).cloned()).collect();
+        let mut new_ids = Vec::new();
+        for (id, mut p) in (self.next_id()..).zip(copies) {
+            p.id = id;
+            let name = p.produs.trim_end().to_string();
+            p.produs = if name.is_empty() { suffix.trim().to_string() } else { format!("{name} {suffix}") };
+            new_ids.push(id);
+            self.products.push(p);
+        }
+        if !new_ids.is_empty() {
+            self.save();
+        }
+        new_ids
+    }
+
     /// Adaugă lucrurile importate, fiecare cu un id nou, și salvează o singură dată.
     pub fn add_many(&mut self, products: Vec<Product>) {
         for (id, mut p) in (self.next_id()..).zip(products) {
@@ -493,6 +511,33 @@ pub fn delete_orphaned_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_copies_every_field_with_a_new_id_and_a_marked_name() {
+        let dir = temp_dir("duplicate");
+        let mut m = ProductManager::new(dir.join("products.json"));
+        let mut a = Product::new_in("Componente", "SSD-uri");
+        a.produs = "SSD 1 TB".into();
+        a.cutie = "Cutia 1".into();
+        a.cantitate = 3;
+        a.tag_uri = vec!["sata".into()];
+        a.cale_imagine = Some("images/ssd.png".into());
+        m.add(a);
+        m.add(Product::new_in("", ""));
+        let ids: Vec<u64> = m.products().iter().map(|p| p.id).collect();
+        let new = m.duplicate(&ids, "(copie)");
+        assert_eq!(new.len(), 2);
+        assert_eq!(m.products().len(), 4);
+        let c = m.find_by_id(new[0]).unwrap();
+        let o = m.find_by_id(ids[0]).unwrap();
+        assert_eq!(c.produs, "SSD 1 TB (copie)");
+        assert_eq!((&c.cutie, &c.categorie, &c.subcategorie, c.cantitate, &c.tag_uri, &c.cale_imagine), (&o.cutie, &o.categorie, &o.subcategorie, o.cantitate, &o.tag_uri, &o.cale_imagine));
+        assert_eq!(m.find_by_id(new[1]).unwrap().produs, "(copie)");
+        assert!(new.iter().all(|id| !ids.contains(id)));
+        // salvat pe disc
+        assert_eq!(ProductManager::new(dir.join("products.json")).products().len(), 4);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn change_many_sets_only_the_given_fields_and_adds_tags() {

@@ -13,6 +13,7 @@ Ratres is built by Claude, the AI made by Anthropic, and tested by ThinkRoot. It
 - **Every item** with its name, category and subcategories, location, quantity, state, tags, notes and a picture.
 - **Search** as you type, with or without diacritics, from the start of words and with whole numbers; the whole name of a location ("box 2") shows only what is in it.
 - **Several items at once**: select them with Ctrl+click, Shift+click or Ctrl+A, then change their category, location, state or tags in one go, or delete them.
+- **Copies** of an item (Ctrl+D), with all its fields and picture, for things that are almost the same.
 - **Import and export**: the whole list with pictures (ZIP), a table for LibreOffice or Excel (CSV), the data for other programs (JSON). Import also takes a table made by hand or a list from RootStock.
 - **Print** what the list shows, grouped by location, or **QR code labels** by location or by category: a title, a small line and a code that holds what is inside, as plain text read without the internet.
 - **Order with less work**: typos in location names, suggested categories, renaming and merging categories, subcategories and locations. Every big change can be undone.

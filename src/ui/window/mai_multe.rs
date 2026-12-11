@@ -202,6 +202,45 @@ impl Ui {
         self.toast_with_undo(&if ro() { format!("Am schimbat {}.", count_text(n)) } else { format!("Changed {}.", count_text(n)) });
     }
 
+    /// Câte o copie a lucrului ales sau a tuturor celor alese (Ctrl+D). Cu un singur lucru, copia se deschide cu
+    /// numele gata de schimbat; cu mai multe, copiile rămân alese. Anulează le scoate.
+    pub(super) fn duplicate_selected(self: &Rc<Self>) {
+        self.flush_save();
+        let ids = if self.chosen.borrow().len() > 1 { self.chosen.borrow().clone() } else { self.selected.get().into_iter().collect() };
+        if ids.is_empty() {
+            self.toast(t("Alege întâi lucrul din care vrei o copie.", "First pick the item you want to copy."));
+            return;
+        }
+        self.remember_before();
+        let new = self.manager.borrow_mut().duplicate(&ids, t("(copie)", "(copy)"));
+        let Some(&first) = new.first() else { return };
+        self.refresh_sidebar();
+        if new.len() == 1 {
+            self.chosen.borrow_mut().clear();
+            self.selected.set(Some(first));
+            self.refresh_list();
+            self.show_detail();
+            self.d_name.grab_focus();
+            self.toast_with_undo(t("Am făcut o copie. Scrie-i numele.", "Made a copy. Type its name."));
+        } else {
+            *self.chosen.borrow_mut() = new.clone();
+            self.selected.set(None);
+            // rândul cu focusul dispare la refacerea listei; GTK ar muta focusul pe un rând nou și l-ar alege doar
+            // pe el, așa că focusul trece întâi pe primul rând al copiilor, cu toate copiile alese
+            self.refresh_list();
+            self.busy.set(true);
+            if let Some(r) = self.list.selected_rows().into_iter().min_by_key(|r| r.index()) {
+                r.grab_focus();
+            }
+            for r in self.list.selected_rows() {
+                self.list.select_row(Some(&r));
+            }
+            self.busy.set(false);
+            self.selection_changed();
+            self.toast_with_undo(&if ro() { format!("Am făcut copii pentru {}.", count_text(new.len())) } else { format!("Made copies of {}.", count_text(new.len())) });
+        }
+    }
+
     pub(super) fn delete_many(self: &Rc<Self>) {
         let ids = self.chosen.borrow().clone();
         if ids.is_empty() {

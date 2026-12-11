@@ -135,6 +135,7 @@ pub fn build(app: &adw::Application) {
     let menu = gio::Menu::new();
     // Căutarea și adăugarea au bara și butonul „+” din antet (și Ctrl+F, Ctrl+N), deci nu se repetă în meniu.
     let first = gio::Menu::new();
+    first.append(Some(t("Fă o copie a lucrului ales", "Copy the selected item")), Some("win.duplicate"));
     first.append_submenu(Some(t("Ordine și locații", "Tidying and locations")), &section(&[
         (t("Găsește greșeli și sugerează categorii…", "Find mistakes and suggest categories…"), "win.tidy"),
         (t("Redenumește categoria, subcategoria sau locația aleasă…", "Rename the selected category, subcategory or location…"), "win.edit-location"),
@@ -255,6 +256,12 @@ pub fn build(app: &adw::Application) {
     let delete = gtk::Button::builder().label(t("Șterge lucrul", "Delete item")).halign(gtk::Align::Center).action_name("win.delete").build();
     delete.add_css_class("destructive-action");
     delete.add_css_class("pill");
+    let copy = gtk::Button::builder().label(t("Fă o copie", "Make a copy")).action_name("win.duplicate").build();
+    copy.add_css_class("pill");
+    let bottom_buttons = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    bottom_buttons.set_halign(gtk::Align::Center);
+    bottom_buttons.append(&copy);
+    bottom_buttons.append(&delete);
     let detail = gtk::Box::new(gtk::Orientation::Vertical, 18);
     detail.set_margin_top(22);
     detail.set_margin_bottom(28);
@@ -265,7 +272,7 @@ pub fn build(app: &adw::Application) {
     detail.append(&main_group);
     detail.append(&place_group);
     detail.append(&notes_group);
-    detail.append(&delete);
+    detail.append(&bottom_buttons);
     let clamp = adw::Clamp::builder().maximum_size(620).child(&detail).build();
     let detail_scroll = gtk::ScrolledWindow::builder().child(&clamp).hscrollbar_policy(gtk::PolicyType::Never).hexpand(true).build();
     let detail_empty = adw::StatusPage::builder()

@@ -6,6 +6,9 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 
 ## [Unreleased]
 
+### Added
+- **A copy of an item**: Ctrl+D, „Make a copy” at the bottom of the details or ☰ → Copy the selected item makes a copy with all the fields and the picture, with „(copy)” added to the name, opened with the name ready to change. With several items selected, each gets a copy and the copies stay selected. Undo removes them.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added
