@@ -108,7 +108,8 @@ pub fn build(app: &adw::Application) {
         m
     };
     let menu = gio::Menu::new();
-    let first = section(&[(t("Caută un lucru", "Search for an item"), "win.search"), (t("Adaugă un lucru nou", "Add a new item"), "win.new")]);
+    // Căutarea și adăugarea au bara și butonul „+” din antet (și Ctrl+F, Ctrl+N), deci nu se repetă în meniu.
+    let first = gio::Menu::new();
     first.append_submenu(Some(t("Ordine și locații", "Tidying and locations")), &section(&[
         (t("Găsește greșeli și sugerează categorii…", "Find mistakes and suggest categories…"), "win.tidy"),
         (t("Redenumește categoria, subcategoria sau locația aleasă…", "Rename the selected category, subcategory or location…"), "win.edit-location"),

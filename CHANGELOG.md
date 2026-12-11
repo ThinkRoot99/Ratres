@@ -11,6 +11,7 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 - **Collapsible categories**: on the left, categories with subcategories are collapsed, with an arrow. Picking a category opens it and closes the others; the arrow, ← and → (or + and −) open and close one without changing the selection.
 
 ### Changed
+- The main menu no longer repeats „Search for an item” and „Add a new item”: the search bar and the „+” button are always in the header (Ctrl+F, Ctrl+N).
 - **Simpler labels**: a label now has only the title in large type, centered, a small centered line under it (on a location's label, the categories in it; on a category's label, the locations of its items) and a larger QR code. What is inside, and the location's description, are only in the code.
 
 ### Fixed
