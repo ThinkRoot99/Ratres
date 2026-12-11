@@ -18,6 +18,7 @@ mod detalii;
 mod etichete;
 mod fisiere;
 mod lista;
+mod mai_multe;
 #[cfg(debug_assertions)]
 mod proba;
 mod redenumire;
@@ -43,6 +44,9 @@ enum Export {
     Json,
 }
 
+/// Cheia unei miniaturi: fișierul, data și mărimea lui.
+type ThumbKey = (PathBuf, Option<std::time::SystemTime>, u64);
+
 pub struct Ui {
     window: adw::ApplicationWindow,
     manager: RefCell<ProductManager>,
@@ -52,6 +56,11 @@ pub struct Ui {
     busy: Cell<bool>,
     save_timer: RefCell<Option<glib::SourceId>>,
     last_deleted: RefCell<Option<Product>>,
+    /// lucrurile alese deodată în listă, când sunt cel puțin două (altfel e gol și contează `selected`)
+    chosen: RefCell<Vec<u64>>,
+    many: mai_multe::ManyPanel,
+    /// miniaturile deja citite, ca lista să nu decodeze pozele din nou la fiecare schimbare
+    thumbs: RefCell<std::collections::HashMap<ThumbKey, gdk::Texture>>,
     /// Lista de dinainte de ultimul import și pozele aduse de el, pentru Anulează.
     before_import: RefCell<Option<(Vec<Product>, Vec<String>)>>,
     /// descrierile locațiilor de dinainte de o schimbare mare, pentru Anulează
@@ -129,7 +138,7 @@ pub fn build(app: &adw::Application) {
     first.append_submenu(Some(t("Ordine și locații", "Tidying and locations")), &section(&[
         (t("Găsește greșeli și sugerează categorii…", "Find mistakes and suggest categories…"), "win.tidy"),
         (t("Redenumește categoria, subcategoria sau locația aleasă…", "Rename the selected category, subcategory or location…"), "win.edit-location"),
-        (t("Adu înapoi ultimul lucru șters", "Bring back the last deleted item"), "win.undo"),
+        (t("Anulează ultima ștergere sau schimbare mare", "Undo the last deletion or big change"), "win.undo"),
     ]));
     first.append_submenu(Some(t("Tipărește", "Print")), &section(&[
         (t("Lucrurile afișate acum în listă…", "The items the list shows now…"), "win.print"),
@@ -178,7 +187,8 @@ pub fn build(app: &adw::Application) {
     list_head.set_margin_end(18);
     list_head.append(&list_title);
     list_head.append(&list_count);
-    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
+    // un clic alege, dublu clic sau Enter duce la detalii; Ctrl+clic și Shift+clic aleg mai multe
+    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Multiple).activate_on_single_click(false).build();
     list.add_css_class("navigation-sidebar");
     list.add_css_class("ratres-list");
     let list_scroll = gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
@@ -266,6 +276,8 @@ pub fn build(app: &adw::Application) {
     let detail_stack = gtk::Stack::new();
     detail_stack.add_named(&detail_empty, Some("empty"));
     detail_stack.add_named(&detail_scroll, Some("item"));
+    let (many_page, many) = mai_multe::panel();
+    detail_stack.add_named(&many_page, Some("many"));
 
     let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     let side_sep = gtk::Separator::new(gtk::Orientation::Vertical);
@@ -290,6 +302,9 @@ pub fn build(app: &adw::Application) {
         busy: Cell::new(false),
         save_timer: RefCell::new(None),
         last_deleted: RefCell::new(None),
+        chosen: RefCell::new(Vec::new()),
+        many,
+        thumbs: RefCell::new(std::collections::HashMap::new()),
         before_import: RefCell::new(None),
         before_descriptions: RefCell::new(None),
         incoming_descriptions: RefCell::new(BTreeMap::new()),
@@ -317,6 +332,7 @@ pub fn build(app: &adw::Application) {
         d_notes,
     });
     wire(&ui, &choose_picture, &pic_frame);
+    mai_multe::wire_many(&ui);
     // Fereastra ține starea în viață cât e deschisă: toate legăturile de mai sus o țin doar slab (Weak),
     // ca să nu facă un cerc care n-ar mai elibera nimic. Fără rândul ăsta, starea dispare după pornire
     // și clicurile nu mai au la cine ajunge.

@@ -59,7 +59,7 @@ pub(super) fn probe(ui: &Rc<Ui>) {
     if let Ok(n) = std::env::var("RATRES_ALEGE").map(|v| v.parse::<i32>().unwrap_or(0))
         && let Some(r) = ui.list.row_at_index(n)
     {
-        ui.list.select_row(Some(&r));
+        ui.select_only(&r);
     }
     if std::env::var_os("RATRES_SCURTATURI").is_some() {
         ui.show_shortcuts();
@@ -100,7 +100,7 @@ fn selftest(ui: &Rc<Ui>) {
         // clic pe al doilea rând
         if let Some(r) = ui.list.row_at_index(1) {
             r.activate();
-            ui.list.select_row(Some(&r));
+            ui.select_only(&r);
         }
         eprintln!("TEST rând ales: {:?}, detalii vizibile: {:?}", ui.selected.get(), ui.detail_stack.visible_child_name());
         ui.d_category.set_text("Componente");

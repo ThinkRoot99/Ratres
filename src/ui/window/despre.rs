@@ -13,8 +13,10 @@ impl Ui {
                     (t("Editează lucrul ales (la Nume)", "Edit the selected item (Name)"), "F2"),
                     (t("Înapoi în listă", "Back to the list"), "Escape"),
                     (t("Prin listă", "Through the list"), "Up Down"),
-                    (t("Șterge lucrul ales (din listă)", "Delete the selected item (from the list)"), "Delete"),
-                    (t("Adu înapoi ultimul lucru șters", "Bring back the last deleted item"), "<Control>z"),
+                    (t("Alege mai multe lucruri (sau Ctrl+clic, Shift+clic)", "Select several items (or Ctrl+click, Shift+click)"), "<Shift>Up <Shift>Down"),
+                    (t("Alege toate lucrurile din listă", "Select all the items in the list"), "<Control>a"),
+                    (t("Șterge lucrurile alese (din listă)", "Delete the selected items (from the list)"), "Delete"),
+                    (t("Anulează ultima ștergere sau schimbare mare", "Undo the last deletion or big change"), "<Control>z"),
                 ],
             ),
             (

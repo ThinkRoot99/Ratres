@@ -145,6 +145,7 @@ impl Ui {
         let pictures: Vec<String> = items.iter().filter_map(|p| p.cale_imagine.clone()).collect();
         let before = self.manager.borrow().products().to_vec();
         *self.before_import.borrow_mut() = Some((before, pictures));
+        self.last_deleted.borrow_mut().take();
         *self.before_descriptions.borrow_mut() = Some(self.descriptions.borrow().all());
         let incoming = std::mem::take(&mut *self.incoming_descriptions.borrow_mut());
         self.descriptions.borrow_mut().add_missing(incoming);
@@ -196,6 +197,7 @@ impl Ui {
     pub(super) fn remember_before(&self) {
         let before = self.manager.borrow().products().to_vec();
         *self.before_import.borrow_mut() = Some((before, Vec::new()));
+        self.last_deleted.borrow_mut().take();
         *self.before_descriptions.borrow_mut() = Some(self.descriptions.borrow().all());
     }
 

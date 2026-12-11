@@ -166,15 +166,12 @@ pub(super) fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::F
     });
     // alegerea din listă
     let weak = Rc::downgrade(ui);
-    ui.list.connect_row_selected(move |_, row| {
-        let Some(ui) = weak.upgrade() else { return };
-        if ui.busy.get() {
-            return;
+    ui.list.connect_selected_rows_changed(move |_| {
+        if let Some(ui) = weak.upgrade()
+            && !ui.busy.get()
+        {
+            ui.selection_changed();
         }
-        ui.flush_save();
-        let id = row.and_then(|r| r.widget_name().parse::<u64>().ok());
-        ui.selected.set(id);
-        ui.show_detail();
     });
     // Enter sau dublu clic pe un rând: la detalii, pe Nume
     let weak = Rc::downgrade(ui);
@@ -204,7 +201,7 @@ pub(super) fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::F
         if let Some(ui) = weak.upgrade()
             && let Some(row) = ui.list.row_at_index(0)
         {
-            ui.list.select_row(Some(&row));
+            ui.select_only(&row);
             row.grab_focus();
         }
     });

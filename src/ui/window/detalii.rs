@@ -115,6 +115,10 @@ impl Ui {
 
     pub(super) fn delete_selected(self: &Rc<Self>) {
         self.flush_save();
+        if self.chosen.borrow().len() > 1 {
+            self.delete_many();
+            return;
+        }
         let Some(p) = self.current() else {
             self.toast(t("Alege întâi lucrul pe care vrei să-l ștergi.", "First pick the item you want to delete."));
             return;
@@ -125,6 +129,8 @@ impl Ui {
         self.manager.borrow_mut().remove(p.id);
         let name = if p.produs.trim().is_empty() { t("Lucrul fără nume", "The unnamed item").to_string() } else { quote(p.produs.trim()) };
         *self.last_deleted.borrow_mut() = Some(p);
+        // Anulează (Ctrl+Z) aduce înapoi doar ultima schimbare
+        self.before_import.borrow_mut().take();
         self.selected.set(next_id);
         self.refresh_sidebar();
         self.refresh_list();
@@ -143,7 +149,12 @@ impl Ui {
 
     pub(super) fn undo(self: &Rc<Self>) {
         let Some(p) = self.last_deleted.borrow_mut().take() else {
-            self.toast(t("Nu e niciun lucru șters de adus înapoi.", "There is no deleted item to bring back."));
+            // ultima schimbare a fost una mare (import, mai multe lucruri, ordine): Anulează o desface pe ea
+            if self.before_import.borrow().is_some() {
+                self.undo_import();
+            } else {
+                self.toast(t("Nu e nimic de anulat.", "There is nothing to undo."));
+            }
             return;
         };
         let id = p.id;

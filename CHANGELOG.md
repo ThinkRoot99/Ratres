@@ -7,20 +7,23 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 ## [Unreleased]
 
 ### Added
+- **Several items at once**: Ctrl+click, Shift+click, Shift+↑/↓ or Ctrl+A select several items in the list. On the right, a panel changes them all in one go (category, subcategories, location, state, extra tags; only the fields you touch change) or deletes them. Undo brings them back.
 - **Labels by category**: QR code labels can now be printed by location or by category (each category with its subcategories and how many of each; items without a subcategory appear by name). Right-clicking a category or subcategory on the left has „Print the category's label…”.
 - **Collapsible categories**: on the left, categories with subcategories are collapsed, with an arrow. Picking a category opens it and closes the others; the arrow, ← and → (or + and −) open and close one without changing the selection.
 
 ### Changed
+- **Ctrl+Z** undoes the last deletion or the last big change (an import, a change of several items, tidying), not only the last deleted item.
+- A single click in the list only selects the item; a double click or Enter goes to its details, as before with Enter.
+- The list is faster with many pictures: thumbnails are read once and remembered.
+- The code of the main window is split into smaller files, with no clippy warnings left.
 - The main menu no longer repeats „Search for an item” and „Add a new item”: the search bar and the „+” button are always in the header (Ctrl+F, Ctrl+N).
 - **Simpler labels**: a label now has only the title in large type, centered, a small centered line under it (on a location's label, the categories in it; on a category's label, the locations of its items) and a larger QR code. What is inside, and the location's description, are only in the code.
+- **Search is more precise**: words match from the start of a word („ram” no longer finds „Programator”), numbers only as whole numbers („2” no longer finds „2.5” or „250”), and a number followed by its unit is searched together („2 tb”, „2tb” and „2 TB” are the same; „2 tb” no longer finds a 1 TB disk of 2.5"). „2,5” and „2.5” are the same number, and „cutia 1” also finds „Cutia 01”.
+- **Contact address**: all ThinkOpen projects now share one address, contact@thinkopen.ro (About → Support questions, the website).
 
 ### Fixed
 - Long item names are shortened inside the QR code, so a label with many lines stays readable by a phone.
 - The QR code says „și încă 33 de bucăți” (with „de”) in Romanian.
-
-### Changed
-- **Search is more precise**: words match from the start of a word („ram” no longer finds „Programator”), numbers only as whole numbers („2” no longer finds „2.5” or „250”), and a number followed by its unit is searched together („2 tb”, „2tb” and „2 TB” are the same; „2 tb” no longer finds a 1 TB disk of 2.5"). „2,5” and „2.5” are the same number, and „cutia 1” also finds „Cutia 01”.
-- **Contact address**: all ThinkOpen projects now share one address, contact@thinkopen.ro (About → Support questions, the website).
 
 ## [0.3.0] - 2026-12-05
 

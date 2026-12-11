@@ -103,6 +103,46 @@ fn matches_phrase(all: &[Tok], phrase: &[Tok]) -> bool {
     })
 }
 
+/// O schimbare pentru mai multe lucruri deodată: câmpurile care sunt `Some` se pun la toate (și gol, ca să golească),
+/// etichetele din `add_tags` se adaugă la cele pe care le au deja.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct BulkChange {
+    pub categorie: Option<String>,
+    pub subcategorie: Option<String>,
+    pub cutie: Option<String>,
+    pub stare: Option<String>,
+    pub add_tags: Vec<String>,
+}
+
+impl BulkChange {
+    pub fn is_empty(&self) -> bool {
+        *self == BulkChange::default()
+    }
+
+    /// Pune schimbarea pe un lucru. Întoarce true dacă lucrul s-a schimbat.
+    pub fn apply(&self, p: &mut Product) -> bool {
+        let before = p.clone();
+        if let Some(c) = &self.categorie {
+            p.categorie = c.trim().to_string();
+        }
+        if let Some(s) = &self.subcategorie {
+            p.subcategorie = crate::product::subcategories(s).join(", ");
+        }
+        if let Some(l) = &self.cutie {
+            p.cutie = l.trim().to_string();
+        }
+        if let Some(st) = &self.stare {
+            p.stare = st.clone();
+        }
+        for tag in self.add_tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+            if !p.tag_uri.iter().any(|x| fold(x) == fold(tag)) {
+                p.tag_uri.push(tag.to_string());
+            }
+        }
+        *p != before
+    }
+}
+
 impl ProductManager {
     pub fn new(data_file: PathBuf) -> Self {
         let mut manager = ProductManager {
@@ -141,6 +181,26 @@ impl ProductManager {
         if self.products.len() != before {
             self.save();
         }
+    }
+
+    /// Schimbă mai multe lucruri deodată și salvează o singură dată. Întoarce câte s-au schimbat.
+    pub fn change_many(&mut self, ids: &[u64], change: &BulkChange) -> usize {
+        let n = self.products.iter_mut().filter(|p| ids.contains(&p.id)).map(|p| change.apply(p)).filter(|&changed| changed).count();
+        if n > 0 {
+            self.save();
+        }
+        n
+    }
+
+    /// Șterge mai multe lucruri deodată și salvează o singură dată. Întoarce câte s-au șters.
+    pub fn remove_many(&mut self, ids: &[u64]) -> usize {
+        let before = self.products.len();
+        self.products.retain(|p| !ids.contains(&p.id));
+        let n = before - self.products.len();
+        if n > 0 {
+            self.save();
+        }
+        n
     }
 
     /// Adaugă lucrurile importate, fiecare cu un id nou, și salvează o singură dată.
@@ -433,6 +493,29 @@ pub fn delete_orphaned_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn change_many_sets_only_the_given_fields_and_adds_tags() {
+        let root = temp_dir("change_many");
+        let mut m = ProductManager::new(root.join("products.json"));
+        m.add(Product { produs: "HDD".into(), cutie: "Cutia 1".into(), categorie: "Stocare".into(), tag_uri: vec!["sata".into()], ..Default::default() });
+        m.add(Product { produs: "SSD".into(), cutie: "Cutia 2".into(), categorie: "Stocare".into(), stare: "nou".into(), ..Default::default() });
+        m.add(Product { produs: "Mouse".into(), cutie: "Raft".into(), ..Default::default() });
+        let ids: Vec<u64> = m.products().iter().take(2).map(|p| p.id).collect();
+        let change = BulkChange { cutie: Some(" Cutia 3 ".into()), add_tags: vec!["SATA".into(), "vechi".into()], ..Default::default() };
+        assert_eq!(m.change_many(&ids, &change), 2);
+        let p = m.products();
+        assert_eq!((p[0].cutie.as_str(), p[1].cutie.as_str(), p[2].cutie.as_str()), ("Cutia 3", "Cutia 3", "Raft"));
+        assert_eq!(p[0].tag_uri, ["sata", "vechi"]);
+        assert_eq!(p[1].stare, "nou");
+        assert_eq!(p[0].categorie, "Stocare");
+        // aceeași schimbare din nou nu mai schimbă nimic
+        assert_eq!(m.change_many(&ids, &change), 0);
+        assert!(BulkChange::default().is_empty());
+        assert_eq!(m.remove_many(&ids), 2);
+        assert_eq!(ProductManager::new(root.join("products.json")).products().len(), 1);
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("ratres_test_{}_{}", name, std::process::id()));

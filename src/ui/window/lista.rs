@@ -53,19 +53,35 @@ impl Ui {
             Some(d) => format!("{} · {d}", count_text(items.len())),
             None => count_text(items.len()),
         });
+        let chosen = self.chosen.borrow().clone();
         let mut selected_row = None;
+        let mut chosen_rows = Vec::new();
         for p in &items {
             let row = self.item_row(p);
             if Some(p.id) == self.selected.get() {
                 selected_row = Some(row.clone());
             }
+            if chosen.contains(&p.id) {
+                chosen_rows.push(row.clone());
+            }
             self.list.append(&row);
         }
         self.list_stack.set_visible_child_name(if items.is_empty() { "empty" } else { "list" });
+        self.list.unselect_all();
+        if !chosen.is_empty() {
+            // mai multe alese: rămân alese cele care se văd încă
+            for r in &chosen_rows {
+                self.list.select_row(Some(r));
+            }
+            self.busy.set(false);
+            if chosen_rows.len() != chosen.len() {
+                self.selection_changed();
+            }
+            return;
+        }
         match selected_row {
             Some(r) => self.list.select_row(Some(&r)),
             None => {
-                self.list.unselect_all();
                 if self.selected.get().is_some() && !items.iter().any(|p| Some(p.id) == self.selected.get()) {
                     self.selected.set(None);
                     self.show_detail();
@@ -75,10 +91,31 @@ impl Ui {
         self.busy.set(false);
     }
 
+    /// Miniatura din memorie, sau citită acum și ținută minte. Cheia are și data și mărimea fișierului: o poză
+    /// nouă care primește numele uneia șterse nu ia miniatura veche.
+    fn cached_thumbnail(&self, path: &Path) -> Option<gdk::Texture> {
+        let meta = std::fs::metadata(path).ok()?;
+        let key = (path.to_path_buf(), meta.modified().ok(), meta.len());
+        if let Some(t) = self.thumbs.borrow().get(&key) {
+            return Some(t.clone());
+        }
+        let t = thumbnail(path)?;
+        self.thumbs.borrow_mut().insert(key, t.clone());
+        Some(t)
+    }
+
+    /// Alege doar rândul dat (lista permite mai multe alese deodată).
+    pub(super) fn select_only(&self, row: &gtk::ListBoxRow) {
+        self.busy.set(true);
+        self.list.unselect_all();
+        self.busy.set(false);
+        self.list.select_row(Some(row));
+    }
+
     pub(super) fn item_row(&self, p: &Product) -> gtk::ListBoxRow {
         let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let thumb: gtk::Widget = match &p.cale_imagine {
-            Some(path) if let Some(tex) = thumbnail(&self.base.join(path)) => {
+            Some(path) if let Some(tex) = self.cached_thumbnail(&self.base.join(path)) => {
                 // mărime fixă: o poză mare ar crește altfel până la mărimea ei și ar înghiți numele
                 let img = gtk::Image::from_paintable(Some(&tex));
                 img.set_pixel_size(44);
