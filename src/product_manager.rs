@@ -8,6 +8,101 @@ pub struct ProductManager {
     data_file: PathBuf,
 }
 
+/// O bucată din textul în care se caută: un cuvânt sau un număr (cu zecimale: „2.5” și „2,5” sunt același număr).
+#[derive(Debug, Clone, PartialEq)]
+enum Tok {
+    Word(String),
+    Num(String),
+}
+
+/// Taie textul (deja trecut prin `fold`) în cuvinte și numere: la spații și semne, și între litere și cifre
+/// („ddr4” → „ddr”, „4”; „1tb” → „1”, „tb”). Virgula sau punctul dintre două cifre rămâne în număr.
+fn tokens(s: &str) -> Vec<Tok> {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_ascii_digit() {
+            let mut n = String::new();
+            while i < chars.len() {
+                let d = chars[i];
+                if d.is_ascii_digit() {
+                    n.push(d);
+                } else if (d == '.' || d == ',') && i + 1 < chars.len() && chars[i + 1].is_ascii_digit() && !n.contains('.') {
+                    n.push('.');
+                } else {
+                    break;
+                }
+                i += 1;
+            }
+            out.push(Tok::Num(n));
+        } else if c.is_alphanumeric() {
+            let mut w = String::new();
+            while i < chars.len() && chars[i].is_alphanumeric() && !chars[i].is_ascii_digit() {
+                w.push(chars[i]);
+                i += 1;
+            }
+            out.push(Tok::Word(w));
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Grupele căutării: fiecare cuvânt scris e o grupă („ddr4”, „usb-c”), iar un număr singur se lipește de
+/// cuvântul care urmează („2 tb” se caută ca „2tb”).
+fn phrases(words: &[String]) -> Vec<Vec<Tok>> {
+    let mut out: Vec<Vec<Tok>> = Vec::new();
+    let mut lipeste = false;
+    for w in words {
+        let t = tokens(w);
+        if t.is_empty() {
+            continue;
+        }
+        let only_num = t.len() == 1 && matches!(t[0], Tok::Num(_));
+        match out.last_mut() {
+            Some(prev) if lipeste && matches!(t[0], Tok::Word(_)) => prev.extend(t),
+            _ => out.push(t),
+        }
+        lipeste = only_num;
+    }
+    out
+}
+
+/// „01” și „1” sunt același număr; „2.5” și „2.50” la fel.
+fn same_number(a: &str, b: &str) -> bool {
+    let norm = |s: &str| {
+        let (int, frac) = s.split_once('.').unwrap_or((s, ""));
+        let int = int.trim_start_matches('0');
+        let frac = frac.trim_end_matches('0');
+        (if int.is_empty() { "0" } else { int }).to_string() + if frac.is_empty() { "" } else { "." } + frac
+    };
+    norm(a) == norm(b)
+}
+
+/// Un cuvânt al locației, cu numerele scrise la fel („01” → „1”), ca „cutia 1” să fie „Cutia 01”.
+fn key_word(w: &str) -> String {
+    if w.chars().all(|c| c.is_ascii_digit()) { w.trim_start_matches('0').to_string().max("0".into()) } else { w.to_string() }
+}
+
+/// Numele unei locații, pregătit pentru comparat: fără diacritice, fără litere mari, cu numerele scrise la fel.
+fn loc_key(s: &str) -> Vec<String> {
+    fold(s.trim()).split_whitespace().map(key_word).collect()
+}
+
+/// O grupă se potrivește dacă apare la rând în text: cuvintele de la începutul unui cuvânt, numerele întregi.
+fn matches_phrase(all: &[Tok], phrase: &[Tok]) -> bool {
+    all.windows(phrase.len()).any(|w| {
+        w.iter().zip(phrase).all(|(t, q)| match (t, q) {
+            (Tok::Word(t), Tok::Word(q)) => t.starts_with(q.as_str()),
+            (Tok::Num(t), Tok::Num(q)) => same_number(t, q),
+            _ => false,
+        })
+    })
+}
+
 impl ProductManager {
     pub fn new(data_file: PathBuf) -> Self {
         let mut manager = ProductManager {
@@ -154,16 +249,19 @@ impl ProductManager {
 
     /// Caută fără diacritice și fără litere mari, în nume, locație, categorie, subcategorie, etichete și note.
     /// Mai multe cuvinte: lucrul trebuie să le aibă pe toate („ddr4 laptop”).
+    /// Cuvintele se potrivesc de la începutul unui cuvânt („sertar” găsește „Sertăraș”, „ram” nu găsește „Programator”),
+    /// numerele doar întregi („2” nu găsește „2.5” sau „250”), iar un număr urmat de unitate se caută împreună
+    /// („2 tb”, „2tb” și „2 TB” sunt același lucru; „2 tb” nu găsește un disc de 1 TB de 2,5").
     /// Numele întreg al unei locații („cutia 2”) înseamnă chiar locația aceea: altfel „2” s-ar potrivi și cu „2 TB”.
     pub fn search(&self, query: &str) -> Vec<Product> {
         let mut words: Vec<String> = fold(query).split_whitespace().map(str::to_string).collect();
         let location = self.whole_location_in(&mut words);
         self.products
             .iter()
-            .filter(|p| location.as_ref().is_none_or(|l| fold(p.cutie.trim()).split_whitespace().eq(l.iter().map(String::as_str))))
+            .filter(|p| location.as_ref().is_none_or(|l| &loc_key(&p.cutie) == l))
             .filter(|p| {
-                let all = fold(&format!("{} {} {} {} {} {}", p.produs, p.cutie, p.categorie, p.subcategorie, p.tag_uri.join(" "), p.note));
-                words.iter().all(|w| all.contains(w.as_str()))
+                let all = tokens(&fold(&format!("{} {} {} {} {} {}", p.produs, p.cutie, p.categorie, p.subcategorie, p.tag_uri.join(" "), p.note)));
+                phrases(&words).iter().all(|ph| matches_phrase(&all, ph))
             })
             .cloned()
             .collect()
@@ -175,11 +273,11 @@ impl ProductManager {
     fn whole_location_in(&self, words: &mut Vec<String>) -> Option<Vec<String>> {
         let mut best: Option<(usize, Vec<String>)> = None;
         for p in &self.products {
-            let loc: Vec<String> = fold(p.cutie.trim()).split_whitespace().map(str::to_string).collect();
+            let loc = loc_key(&p.cutie);
             if loc.len() < 2 || loc.len() > words.len() || best.as_ref().is_some_and(|(_, b)| b.len() >= loc.len()) {
                 continue;
             }
-            if let Some(start) = words.windows(loc.len()).position(|w| w == loc.as_slice()) {
+            if let Some(start) = words.windows(loc.len()).position(|w| w.iter().map(|x| key_word(x)).eq(loc.iter().cloned())) {
                 best = Some((start, loc));
             }
         }
@@ -578,6 +676,43 @@ mod tests {
         manager.remove(gone.id);
         manager.restore(gone.clone());
         assert_eq!(manager.find_by_id(gone.id), Some(&gone));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn search_matches_word_starts_whole_numbers_and_number_with_unit() {
+        let root = temp_dir("search_tok");
+        let mut manager = ProductManager::new(root.join("products.json"));
+        let add = |m: &mut ProductManager, produs: &str| m.add(Product { produs: produs.into(), cutie: "Cutia 1".into(), cantitate: 1, ..Default::default() });
+        add(&mut manager, "HDD 2.5\" SATA - Seagate 1TB");
+        add(&mut manager, "HDD 3,5\" WD Red 2 TB");
+        add(&mut manager, "RAM DDR4 Corsair 16GB (2 x 8GB)");
+        add(&mut manager, "Kit Programator CH341A");
+        add(&mut manager, "Cablu ethernet Cat 8, 40 Gbps");
+        add(&mut manager, "Adaptor USB-C la HDMI 4K");
+        add(&mut manager, "Sertăraș cu șuruburi");
+        let names = |v: Vec<Product>| { let mut n: Vec<String> = v.into_iter().map(|p| p.produs).collect(); n.sort(); n };
+        assert_eq!(names(manager.search("2 tb")), ["HDD 3,5\" WD Red 2 TB"]);
+        assert_eq!(names(manager.search("2TB")), ["HDD 3,5\" WD Red 2 TB"]);
+        assert_eq!(names(manager.search("1tb")), ["HDD 2.5\" SATA - Seagate 1TB"]);
+        assert_eq!(names(manager.search("ram")), ["RAM DDR4 Corsair 16GB (2 x 8GB)"]);
+        assert_eq!(names(manager.search("8 gb")), ["RAM DDR4 Corsair 16GB (2 x 8GB)"]);
+        assert_eq!(names(manager.search("2,5")), ["HDD 2.5\" SATA - Seagate 1TB"]);
+        assert_eq!(names(manager.search("3.5")), ["HDD 3,5\" WD Red 2 TB"]);
+        assert_eq!(names(manager.search("ddr")), ["RAM DDR4 Corsair 16GB (2 x 8GB)"]);
+        assert_eq!(names(manager.search("ddr4")), ["RAM DDR4 Corsair 16GB (2 x 8GB)"]);
+        assert_eq!(names(manager.search("usb c")), ["Adaptor USB-C la HDMI 4K"]);
+        assert_eq!(names(manager.search("usb-c")), ["Adaptor USB-C la HDMI 4K"]);
+        assert_eq!(names(manager.search("prog")), ["Kit Programator CH341A"]);
+        assert_eq!(names(manager.search("surub")), ["Sertăraș cu șuruburi"]);
+        assert_eq!(names(manager.search("hdd sea")), ["HDD 2.5\" SATA - Seagate 1TB"]);
+        assert_eq!(manager.search("hdd").len(), 2);
+        assert_eq!(manager.search("").len(), 7);
+        add(&mut manager, "Mouse");
+        let last = manager.products().last().unwrap().clone();
+        manager.update(last.id, Product { cutie: "Cutia 01".into(), ..last.clone() });
+        assert_eq!(names(manager.search("mouse cutia 1")), ["Mouse"]);
+        assert_eq!(names(manager.search("2.50")), ["HDD 2.5\" SATA - Seagate 1TB"]);
         fs::remove_dir_all(&root).unwrap();
     }
 

@@ -7,6 +7,7 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 ## [Unreleased]
 
 ### Changed
+- **Search is more precise**: words match from the start of a word („ram” no longer finds „Programator”), numbers only as whole numbers („2” no longer finds „2.5” or „250”), and a number followed by its unit is searched together („2 tb”, „2tb” and „2 TB” are the same; „2 tb” no longer finds a 1 TB disk of 2.5"). „2,5” and „2.5” are the same number, and „cutia 1” also finds „Cutia 01”.
 - **Contact address**: all ThinkOpen projects now share one address, contact@thinkopen.ro (About → Support questions, the website).
 
 ## [0.3.0] - 2026-12-05
