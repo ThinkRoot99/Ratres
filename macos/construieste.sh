@@ -53,8 +53,12 @@ mkdir -p "$R/lib/gdk-pixbuf-2.0/loaders"
 # ale lui gdk-pixbuf (dacă are module separate) și cel pentru SVG, de la librsvg: fără el, iconițele din temă
 # (fișiere .svg) nu se văd
 for d in "$PIXDIR" "$(brew --prefix librsvg)/lib/gdk-pixbuf-2.0/2.10.0/loaders"; do
-    [ -n "$d" ] && ls "$d"/*.so >/dev/null 2>&1 && cp "$d"/*.so "$R/lib/gdk-pixbuf-2.0/loaders/"
+    [ -n "$d" ] || continue
+    for f in "$d"/*.so; do
+        [ -e "$f" ] && [ ! -e "$R/lib/gdk-pixbuf-2.0/loaders/$(basename "$f")" ] && cp "$f" "$R/lib/gdk-pixbuf-2.0/loaders/"
+    done
 done
+chmod -R u+w "$R/lib"
 if ls "$R"/lib/gdk-pixbuf-2.0/loaders/*.so >/dev/null 2>&1; then
     for f in "$R"/lib/gdk-pixbuf-2.0/loaders/*.so; do PLUGINS="$PLUGINS $f"; done
 fi
@@ -77,7 +81,8 @@ if ls "$R"/lib/gdk-pixbuf-2.0/loaders/*.so >/dev/null 2>&1; then
 else
     : > "$R/lib/gdk-pixbuf-2.0/loaders.cache.in"
 fi
-grep -c '^"@BUNDLE@' "$R/lib/gdk-pixbuf-2.0/loaders.cache.in" | sed 's/^/module în listă: /' || true
+echo "== lista modulelor pentru poze:"; grep '^"' "$R/lib/gdk-pixbuf-2.0/loaders.cache.in" || true
+echo "== iconițele din stânga, în pachet:"; find "$R/share/icons" -name 'folder-symbolic*' -o -name 'mark-location-symbolic*' -o -name 'folder-open-symbolic*' | sed "s|$R/||"
 
 # Pe Apple Silicon, orice bibliotecă schimbată trebuie semnată din nou (semnătură locală, fără cont Apple).
 codesign --force --deep --sign - "$APP"
