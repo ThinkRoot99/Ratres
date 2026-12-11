@@ -1,8 +1,12 @@
 # Ratres pentru macOS: construiește .dmg-ul pe un Mac din GitHub Actions, îl pornește o dată și face o captură.
 # Se pornește de mână (Actions → macOS → Run workflow); .dmg-ul și captura rămân la „Artifacts”.
+# Bibliotecile (GTK, libadwaita și tot ce le trebuie) se compilează cu MacPorts pentru macOS 13 Ventura, ca pachetul să
+# meargă și pe Mac-uri mai vechi decât cele din GitHub (macOS 15). Prima parte durează 2-3 ore.
 name: macOS
 on:
   workflow_dispatch:
+env:
+  MACOSX_DEPLOYMENT_TARGET: "13.0"
 jobs:
   dmg:
     strategy:
@@ -10,14 +14,35 @@ jobs:
       matrix:
         os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
-      - name: Biblioteci (Homebrew)
-        run: brew install gtk4 libadwaita adwaita-icon-theme hicolor-icon-theme librsvg pkgconf
+      - name: MacPorts
+        run: |
+          set -eux
+          major=$(sw_vers -productVersion | cut -d. -f1)
+          url=$(curl -fsSL https://api.github.com/repos/macports/macports-base/releases/latest | grep -oE "https://[^\"]*-${major}-[A-Za-z]+\.pkg" | head -1)
+          curl -fsSL -o /tmp/macports.pkg "$url"
+          sudo installer -pkg /tmp/macports.pkg -target /
+          echo /opt/local/sbin >> "$GITHUB_PATH"
+          echo /opt/local/bin >> "$GITHUB_PATH"
+          # totul compilat aici, pentru macOS 13, cu desenarea macOS (quartz), fără X11
+          echo "macosx_deployment_target $MACOSX_DEPLOYMENT_TARGET" | sudo tee -a /opt/local/etc/macports/macports.conf
+          echo "buildfromsource always" | sudo tee -a /opt/local/etc/macports/macports.conf
+          echo "-x11 +quartz +no_x11" | sudo tee -a /opt/local/etc/macports/variants.conf
+          sudo /opt/local/bin/port -N selfupdate
+      - name: Biblioteci (MacPorts, compilate pentru macOS 13)
+        run: |
+          set -eux
+          # librsvg în varianta fără Rust (doar pentru iconițele .svg), ca să nu se compileze tot Rust-ul
+          sudo port -N install librsvg librsvg.override.fallback=yes
+          sudo port -N install gtk4 libadwaita adwaita-icon-theme hicolor-icon-theme pkgconfig
       - name: Versiuni
-        run: pkg-config --modversion gtk4 libadwaita-1 && rustc --version && sw_vers
+        run: pkg-config --modversion gtk4 libadwaita-1 && which pkg-config && rustc --version && sw_vers
       - name: Construiește
+        env:
+          PKG_CONFIG: /opt/local/bin/pkg-config
+          PKG_CONFIG_PATH: /opt/local/lib/pkgconfig:/opt/local/share/pkgconfig
         run: sh macos/construieste.sh
       - name: Pornește din .dmg și fă o captură
         run: |

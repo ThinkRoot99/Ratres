@@ -1,14 +1,23 @@
 #!/bin/sh
 # Construiește Ratres-<versiune>-macos-<arhitectură>.dmg. Rulează pe macOS (GitHub Actions, .github/workflows/macos.yml),
-# cu Homebrew: brew install gtk4 libadwaita adwaita-icon-theme hicolor-icon-theme librsvg pkgconf
+# cu bibliotecile din MacPorts (/opt/local, făcute pentru macOS 13 Ventura, vezi workflow-ul) sau, dacă MacPorts lipsește,
+# din Homebrew (brew install gtk4 libadwaita adwaita-icon-theme hicolor-icon-theme librsvg pkgconf; atunci pachetul cere
+# macOS-ul Mac-ului pe care s-a construit).
 # Folosire, din rădăcina proiectului: sh macos/construieste.sh
 set -eu
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 ARCH=$(uname -m)
-MINOS="$(sw_vers -productVersion | cut -d. -f1).0"
-BREW=$(brew --prefix)
+if [ -x /opt/local/bin/port ]; then
+    P=/opt/local; RSVG_PREFIX=$P; GTK_PREFIX=$P
+else
+    P=$(brew --prefix); RSVG_PREFIX=$(brew --prefix librsvg); GTK_PREFIX=$(brew --prefix gtk4)
+fi
+export RATRES_PREFIX=$P
+# macOS-ul cel mai vechi pe care merge pachetul: MACOSX_DEPLOYMENT_TARGET (13.0 în workflow), altfel cel de acum
+MINOS=${MACOSX_DEPLOYMENT_TARGET:-"$(sw_vers -productVersion | cut -d. -f1).0"}
+export MACOSX_DEPLOYMENT_TARGET=$MINOS
 OUT=$ROOT/macos/build
 APP=$OUT/Ratres.app
 C=$APP/Contents
@@ -37,8 +46,8 @@ rm -rf "$IS"
 
 # iconițele GTK (Adwaita) și ale lui Ratres, schemele GSettings; -L: Homebrew pune legături relative, care în pachet
 # n-ar mai duce nicăieri
-cp -RL "$BREW/share/icons/Adwaita" "$R/share/icons/"
-cp -RL "$BREW/share/icons/hicolor" "$R/share/icons/"
+cp -RL "$P/share/icons/Adwaita" "$R/share/icons/"
+cp -RL "$P/share/icons/hicolor" "$R/share/icons/"
 install -m644 "$SVG" "$R/share/icons/hicolor/scalable/apps/"
 mkdir -p "$R/share/icons/hicolor/symbolic/apps"
 install -m644 data/icons/hicolor/symbolic/apps/io.github.ThinkRoot99.Ratres-symbolic.svg "$R/share/icons/hicolor/symbolic/apps/"
@@ -49,7 +58,7 @@ for t in Adwaita hicolor; do
     rm -f "$R/share/icons/$t/icon-theme.cache"
     gtk4-update-icon-cache -q -t -f "$R/share/icons/$t"
 done
-cp "$BREW/share/glib-2.0/schemas/"*.xml "$R/share/glib-2.0/schemas/" 2>/dev/null || true
+cp "$P/share/glib-2.0/schemas/"*.xml "$R/share/glib-2.0/schemas/" 2>/dev/null || true
 glib-compile-schemas "$R/share/glib-2.0/schemas"
 
 # modulele pentru poze (gdk-pixbuf) și pentru tipărire (GTK), dacă Homebrew le are ca fișiere separate
@@ -59,7 +68,7 @@ PIXDIR=$(pkg-config --variable=gdk_pixbuf_moduledir gdk-pixbuf-2.0 || true)
 mkdir -p "$R/lib/gdk-pixbuf-2.0/loaders"
 # ale lui gdk-pixbuf (dacă are module separate) și cel pentru SVG, de la librsvg: fără el, iconițele din temă
 # (fișiere .svg) nu se văd
-for d in "$PIXDIR" "$(brew --prefix librsvg)/lib/gdk-pixbuf-2.0/2.10.0/loaders"; do
+for d in "$PIXDIR" "$RSVG_PREFIX/lib/gdk-pixbuf-2.0/2.10.0/loaders"; do
     [ -n "$d" ] || continue
     for f in "$d"/*.so; do
         [ -e "$f" ] && [ ! -e "$R/lib/gdk-pixbuf-2.0/loaders/$(basename "$f")" ] && cp "$f" "$R/lib/gdk-pixbuf-2.0/loaders/" && ORIG="$ORIG $f"
@@ -70,7 +79,7 @@ if ls "$R"/lib/gdk-pixbuf-2.0/loaders/*.so >/dev/null 2>&1; then
     for f in "$R"/lib/gdk-pixbuf-2.0/loaders/*.so; do PLUGINS="$PLUGINS $f"; done
 fi
 echo "module pentru poze: $(ls "$R/lib/gdk-pixbuf-2.0/loaders/" | tr '\n' ' ')"
-PB="$(brew --prefix gtk4)/lib/gtk-4.0/4.0.0/printbackends"
+PB="$GTK_PREFIX/lib/gtk-4.0/4.0.0/printbackends"
 if ls "$PB"/*.so >/dev/null 2>&1; then
     mkdir -p "$R/lib/gtk-4.0/4.0.0/printbackends"
     cp "$PB"/*.so "$R/lib/gtk-4.0/4.0.0/printbackends/"
@@ -78,7 +87,7 @@ if ls "$PB"/*.so >/dev/null 2>&1; then
 fi
 chmod -R u+w "$R/lib"
 
-# toate bibliotecile Homebrew în pachet, cu căile schimbate spre Frameworks/
+# toate bibliotecile (MacPorts sau Homebrew) în pachet, cu căile schimbate spre Frameworks/
 # shellcheck disable=SC2086
 python3 macos/strange-biblioteci.py "$C/Frameworks" "$C/MacOS/ratres-bin" $PLUGINS
 
@@ -94,6 +103,9 @@ echo "== iconițele din stânga, în pachet:"; find "$R/share/icons" -name 'fold
 
 # nicio legătură care iese din pachet
 if find "$APP" -type l | while read -r l; do t=$(cd "$(dirname "$l")" && realpath "$(readlink "$l")" 2>/dev/null || echo lipsă); case "$t" in "$APP"*) ;; *) echo "legătură în afara pachetului: $l -> $t";; esac; done | grep .; then exit 1; fi
+
+# nicio bibliotecă din pachet nu are voie să ceară un macOS mai nou decât $MINOS
+python3 macos/verifica-minos.py "$APP" "$MINOS"
 
 # Pe Apple Silicon, orice bibliotecă schimbată trebuie semnată din nou (semnătură locală, fără cont Apple).
 codesign --force --deep --sign - "$APP"

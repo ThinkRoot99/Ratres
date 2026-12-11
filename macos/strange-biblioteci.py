@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strânge în Contents/Frameworks bibliotecile Homebrew de care au nevoie programul și modulele lui, cu căile schimbate
+"""Strânge în Contents/Frameworks bibliotecile din MacPorts sau Homebrew (RATRES_PREFIX) de care au nevoie programul și modulele lui, cu căile schimbate
 spre @executable_path/../Frameworks. Fără întrebări (dylibbundler se oprește și așteaptă un răspuns de la tastatură
 când nu găsește o bibliotecă).
 Folosire: strange-biblioteci.py <Frameworks> <program> [module...]"""
@@ -7,7 +7,7 @@ import os, shutil, subprocess, sys
 
 FW, files = sys.argv[1], sys.argv[2:]
 PREFIX = "@executable_path/../Frameworks/"
-BREW = subprocess.run(["brew", "--prefix"], capture_output=True, text=True).stdout.strip()
+BREW = os.environ.get("RATRES_PREFIX") or subprocess.run(["brew", "--prefix"], capture_output=True, text=True).stdout.strip()
 os.makedirs(FW, exist_ok=True)
 
 
