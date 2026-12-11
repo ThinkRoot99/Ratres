@@ -145,10 +145,8 @@ impl ProductManager {
 
     /// Adaugă lucrurile importate, fiecare cu un id nou, și salvează o singură dată.
     pub fn add_many(&mut self, products: Vec<Product>) {
-        let mut next = self.next_id();
-        for mut p in products {
-            p.id = next;
-            next += 1;
+        for (id, mut p) in (self.next_id()..).zip(products) {
+            p.id = id;
             self.products.push(p);
         }
         self.save();
@@ -381,11 +379,11 @@ impl ProductManager {
 pub fn copy_image_to_app_folder(source_file: &Path, images_dir: &Path) -> io::Result<String> {
     fs::create_dir_all(images_dir)?;
 
-    if let Some(parent) = source_file.parent() {
-        if parent.canonicalize().ok() == images_dir.canonicalize().ok() {
-            let name = source_file.file_name().unwrap().to_string_lossy().to_string();
-            return Ok(format!("images/{}", name));
-        }
+    if let Some(parent) = source_file.parent()
+        && parent.canonicalize().ok() == images_dir.canonicalize().ok()
+    {
+        let name = source_file.file_name().unwrap().to_string_lossy().to_string();
+        return Ok(format!("images/{name}"));
     }
 
     let name = source_file.file_name().unwrap().to_string_lossy().to_string();

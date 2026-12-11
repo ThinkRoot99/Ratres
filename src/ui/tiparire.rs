@@ -31,7 +31,7 @@ fn lines(products: &[Product]) -> Vec<Line> {
             None => by_loc.push((loc, vec![p.clone()])),
         }
     }
-    by_loc.sort_by(|a, b| (a.0.is_empty(), fold(&a.0)).cmp(&(b.0.is_empty(), fold(&b.0))));
+    by_loc.sort_by_key(|a| (a.0.is_empty(), fold(&a.0)));
     let mut out = Vec::new();
     for (loc, mut items) in by_loc {
         items.sort_by_key(|p| fold(&p.produs));
@@ -47,8 +47,7 @@ fn paginate(lines: Vec<Line>, height: f64) -> Vec<Vec<Line>> {
     let mut pages: Vec<Vec<Line>> = vec![Vec::new()];
     let mut y = H_TITLE + H_COLS;
     let room = height - H_FOOTER;
-    let mut it = lines.into_iter().peekable();
-    while let Some(line) = it.next() {
+    for line in lines {
         let need = match &line {
             Line::Location(..) => H_LOCATION + H_ITEM,
             Line::Item(_) => H_ITEM,
@@ -66,12 +65,8 @@ fn paginate(lines: Vec<Line>, height: f64) -> Vec<Vec<Line>> {
     pages
 }
 
-fn text(cr: &cairo::Context, ctx: &gtk::PrintContext, s: &str, font: &str, x: f64, y: f64, w: f64, right: bool, gray: bool) {
-    text_aligned(cr, ctx, s, font, x, y, w, if right { pango::Alignment::Right } else { pango::Alignment::Left }, gray);
-}
-
 #[allow(clippy::too_many_arguments)]
-fn text_aligned(cr: &cairo::Context, ctx: &gtk::PrintContext, s: &str, font: &str, x: f64, y: f64, w: f64, align: pango::Alignment, gray: bool) {
+fn text(cr: &cairo::Context, ctx: &gtk::PrintContext, s: &str, font: &str, x: f64, y: f64, w: f64, align: pango::Alignment, gray: bool) {
     let layout = ctx.create_pango_layout();
     layout.set_font_description(Some(&pango::FontDescription::from_string(font)));
     layout.set_text(s);
@@ -128,8 +123,8 @@ pub fn print(window: &impl IsA<gtk::Window>, title: String, products: Vec<Produc
         let _ = op;
 
         // titlul și coloanele, pe fiecare pagină
-        text(&cr, ctx, &format!("Ratres · {title}"), "Sans Bold 14", x, MARGIN, w * 0.7, false, false);
-        text(&cr, ctx, &date, "Sans 9", x + w * 0.7, MARGIN + 4.0, w * 0.3, true, true);
+        text(&cr, ctx, &format!("Ratres · {title}"), "Sans Bold 14", x, MARGIN, w * 0.7, pango::Alignment::Left, false);
+        text(&cr, ctx, &date, "Sans 9", x + w * 0.7, MARGIN + 4.0, w * 0.3, pango::Alignment::Right, true);
         let cols = [
             (t("Lucru", "Item"), 0.0, 0.46, false),
             (t("Categorie", "Category"), 0.48, 0.30, false),
@@ -138,7 +133,7 @@ pub fn print(window: &impl IsA<gtk::Window>, title: String, products: Vec<Produc
         ];
         let y0 = MARGIN + H_TITLE;
         for (label, at, width, right) in cols {
-            text(&cr, ctx, label, "Sans Bold 8", x + w * at, y0, w * width, right, true);
+            text(&cr, ctx, label, "Sans Bold 8", x + w * at, y0, w * width, if right { pango::Alignment::Right } else { pango::Alignment::Left }, true);
         }
         rule(&cr, x, y0 + H_COLS - 6.0, w, 0.8, 0.0);
 
@@ -149,7 +144,7 @@ pub fn print(window: &impl IsA<gtk::Window>, title: String, products: Vec<Produc
                     Line::Location(name, count) => {
                         y += 8.0;
                         let what = crate::ui::window::count_text(*count);
-                        text(&cr, ctx, &format!("{name}  ·  {what}"), "Sans Bold 11", x, y, w, false, false);
+                        text(&cr, ctx, &format!("{name}  ·  {what}"), "Sans Bold 11", x, y, w, pango::Alignment::Left, false);
                         y += H_LOCATION - 8.0;
                     }
                     Line::Item(p) => {
@@ -159,10 +154,10 @@ pub fn print(window: &impl IsA<gtk::Window>, title: String, products: Vec<Produc
                             (c, "") => c.to_string(),
                             (c, s) => format!("{c} › {s}"),
                         };
-                        text(&cr, ctx, &p.produs, "Sans 9.5", x, y, w * 0.46, false, false);
-                        text(&cr, ctx, &cat, "Sans 9", x + w * 0.48, y + 0.5, w * 0.30, false, true);
-                        text(&cr, ctx, state_name(&p.stare), "Sans 9", x + w * 0.80, y + 0.5, w * 0.12, false, true);
-                        text(&cr, ctx, &p.cantitate.to_string(), "Sans 9.5", x + w * 0.92, y, w * 0.08, true, false);
+                        text(&cr, ctx, &p.produs, "Sans 9.5", x, y, w * 0.46, pango::Alignment::Left, false);
+                        text(&cr, ctx, &cat, "Sans 9", x + w * 0.48, y + 0.5, w * 0.30, pango::Alignment::Left, true);
+                        text(&cr, ctx, state_name(&p.stare), "Sans 9", x + w * 0.80, y + 0.5, w * 0.12, pango::Alignment::Left, true);
+                        text(&cr, ctx, &p.cantitate.to_string(), "Sans 9.5", x + w * 0.92, y, w * 0.08, pango::Alignment::Right, false);
                         rule(&cr, x, y + H_ITEM - 2.5, w, 0.3, 0.8);
                         y += H_ITEM;
                     }
@@ -171,7 +166,7 @@ pub fn print(window: &impl IsA<gtk::Window>, title: String, products: Vec<Produc
         }
 
         let page = if ro() { format!("Pagina {} din {}", n + 1, total) } else { format!("Page {} of {}", n + 1, total) };
-        text(&cr, ctx, &page, "Sans 8", x, MARGIN + h - 12.0, w, true, true);
+        text(&cr, ctx, &page, "Sans 8", x, MARGIN + h - 12.0, w, pango::Alignment::Right, true);
     });
 
     let parent = window.clone().upcast::<gtk::Window>();
@@ -242,10 +237,10 @@ pub fn print_labels(window: &impl IsA<gtk::Window>, labels: Vec<Label>, pdf: Opt
             let _ = cr.stroke();
             cr.set_dash(&[], 0.0);
 
-            text_aligned(&cr, ctx, title, "Sans Bold 20", x + pad, y + pad - 2.0, w - 2.0 * pad, pango::Alignment::Center, false);
+            text(&cr, ctx, title, "Sans Bold 20", x + pad, y + pad - 2.0, w - 2.0 * pad, pango::Alignment::Center, false);
             let mut top = y + pad + 30.0;
             if !small.trim().is_empty() {
-                text_aligned(&cr, ctx, small.trim(), "Sans 9", x + pad, top - 2.0, w - 2.0 * pad, pango::Alignment::Center, true);
+                text(&cr, ctx, small.trim(), "Sans 9", x + pad, top - 2.0, w - 2.0 * pad, pango::Alignment::Center, true);
                 top += 14.0;
             }
             // codul, cât încape, la mijloc
