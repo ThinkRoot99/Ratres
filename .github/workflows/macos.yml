@@ -46,14 +46,6 @@ jobs:
           pkill -f ratres-bin || true
           cat iesire-1.txt iesire-2.txt || true
           ls -la ~/Library/Caches/io.github.ThinkRoot99.Ratres/ || true
-      - name: Diagnostic iconițe
-        if: always()
-        run: |
-          A=/Applications/Ratres.app/Contents/Resources/share/icons/Adwaita
-          ls -la $A | head -20; sed -n '1,25p' $A/index.theme; ls -la $A/symbolic/places | head -8
-          ls -la $(brew --prefix)/share/icons/ ; ls $(brew --prefix adwaita-icon-theme)/share/icons/Adwaita
-          GTK_DEBUG=icontheme timeout 12 /Applications/Ratres.app/Contents/MacOS/Ratres > diag.txt 2>&1 || true
-          grep -i "folder\|trash\|search path\|theme" diag.txt | head -60
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -62,4 +54,3 @@ jobs:
             macos/Ratres-*.dmg
             captura-macos*.png
             iesire-*.txt
-            diag.txt

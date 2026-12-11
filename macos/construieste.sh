@@ -35,9 +35,10 @@ done
 iconutil -c icns "$IS" -o "$R/Ratres.icns"
 rm -rf "$IS"
 
-# iconițele GTK (Adwaita) și ale lui Ratres, schemele GSettings
-cp -R "$BREW/share/icons/Adwaita" "$R/share/icons/"
-cp -R "$BREW/share/icons/hicolor" "$R/share/icons/"
+# iconițele GTK (Adwaita) și ale lui Ratres, schemele GSettings; -L: Homebrew pune legături relative, care în pachet
+# n-ar mai duce nicăieri
+cp -RL "$BREW/share/icons/Adwaita" "$R/share/icons/"
+cp -RL "$BREW/share/icons/hicolor" "$R/share/icons/"
 install -m644 "$SVG" "$R/share/icons/hicolor/scalable/apps/"
 mkdir -p "$R/share/icons/hicolor/symbolic/apps"
 install -m644 data/icons/hicolor/symbolic/apps/io.github.ThinkRoot99.Ratres-symbolic.svg "$R/share/icons/hicolor/symbolic/apps/"
@@ -90,6 +91,9 @@ if [ -n "$ORIG" ]; then
 fi
 echo "== lista modulelor pentru poze:"; grep '^"' "$R/lib/gdk-pixbuf-2.0/loaders.cache.in" || true
 echo "== iconițele din stânga, în pachet:"; find "$R/share/icons" -name 'folder-symbolic*' -o -name 'mark-location-symbolic*' -o -name 'folder-open-symbolic*' | sed "s|$R/||"
+
+# nicio legătură care iese din pachet
+if find "$APP" -type l | while read -r l; do t=$(cd "$(dirname "$l")" && realpath "$(readlink "$l")" 2>/dev/null || echo lipsă); case "$t" in "$APP"*) ;; *) echo "legătură în afara pachetului: $l -> $t";; esac; done | grep .; then exit 1; fi
 
 # Pe Apple Silicon, orice bibliotecă schimbată trebuie semnată din nou (semnătură locală, fără cont Apple).
 codesign --force --deep --sign - "$APP"
