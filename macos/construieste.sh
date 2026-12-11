@@ -1,6 +1,6 @@
 #!/bin/sh
 # Construiește Ratres-<versiune>-macos-<arhitectură>.dmg. Rulează pe macOS (GitHub Actions, .github/workflows/macos.yml),
-# cu Homebrew: brew install gtk4 libadwaita adwaita-icon-theme hicolor-icon-theme librsvg dylibbundler pkgconf
+# cu Homebrew: brew install gtk4 libadwaita adwaita-icon-theme hicolor-icon-theme librsvg pkgconf
 # Folosire, din rădăcina proiectului: sh macos/construieste.sh
 set -eu
 cd "$(dirname "$0")/.."
@@ -14,6 +14,7 @@ APP=$OUT/Ratres.app
 C=$APP/Contents
 R=$C/Resources
 
+echo "== cargo build"
 RATRES_PACHET=1 cargo build --release --locked
 
 rm -rf "$OUT"
@@ -51,19 +52,19 @@ PIXDIR=$(pkg-config --variable=gdk_pixbuf_moduledir gdk-pixbuf-2.0 || true)
 mkdir -p "$R/lib/gdk-pixbuf-2.0/loaders"
 if [ -n "$PIXDIR" ] && ls "$PIXDIR"/*.so >/dev/null 2>&1; then
     cp "$PIXDIR"/*.so "$R/lib/gdk-pixbuf-2.0/loaders/"
-    for f in "$R"/lib/gdk-pixbuf-2.0/loaders/*.so; do PLUGINS="$PLUGINS -x $f"; done
+    for f in "$R"/lib/gdk-pixbuf-2.0/loaders/*.so; do PLUGINS="$PLUGINS $f"; done
 fi
 PB="$(brew --prefix gtk4)/lib/gtk-4.0/4.0.0/printbackends"
 if ls "$PB"/*.so >/dev/null 2>&1; then
     mkdir -p "$R/lib/gtk-4.0/4.0.0/printbackends"
     cp "$PB"/*.so "$R/lib/gtk-4.0/4.0.0/printbackends/"
-    for f in "$R"/lib/gtk-4.0/4.0.0/printbackends/*.so; do PLUGINS="$PLUGINS -x $f"; done
+    for f in "$R"/lib/gtk-4.0/4.0.0/printbackends/*.so; do PLUGINS="$PLUGINS $f"; done
 fi
 chmod -R u+w "$R/lib"
 
 # toate bibliotecile Homebrew în pachet, cu căile schimbate spre Frameworks/
 # shellcheck disable=SC2086
-dylibbundler -of -cd -b -x "$C/MacOS/ratres-bin" $PLUGINS -d "$C/Frameworks" -p @executable_path/../Frameworks/ >/dev/null
+python3 macos/strange-biblioteci.py "$C/Frameworks" "$C/MacOS/ratres-bin" $PLUGINS
 
 # lista modulelor pentru poze, cu locul pachetului înlocuit la pornire (macos/Ratres)
 if ls "$R"/lib/gdk-pixbuf-2.0/loaders/*.so >/dev/null 2>&1; then

@@ -12,10 +12,11 @@ jobs:
       matrix:
         os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Biblioteci (Homebrew)
-        run: brew install gtk4 libadwaita adwaita-icon-theme hicolor-icon-theme librsvg dylibbundler pkgconf
+        run: brew install gtk4 libadwaita adwaita-icon-theme hicolor-icon-theme librsvg pkgconf
       - name: Versiuni
         run: pkg-config --modversion gtk4 libadwaita-1 && rustc --version && sw_vers
       - name: Construiește
