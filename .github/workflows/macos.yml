@@ -1,12 +1,8 @@
 # Ratres pentru macOS: construiește .dmg-ul pe un Mac din GitHub Actions, îl pornește o dată și face o captură.
-# Se pornește de mână (Actions → macOS → Run workflow) sau la o etichetă v*; .dmg-ul și captura rămân la „Artifacts”.
+# Se pornește de mână (Actions → macOS → Run workflow); .dmg-ul și captura rămân la „Artifacts”.
 name: macOS
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
-permissions:
-  contents: write
 jobs:
   dmg:
     strategy:
@@ -48,11 +44,6 @@ jobs:
           pkill -f ratres-bin || true
           cat iesire-1.txt iesire-2.txt || true
           ls -la ~/Library/Caches/io.github.ThinkRoot99.Ratres/ || true
-      - name: La o etichetă v*, .dmg-ul se pune la versiunea de pe GitHub
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${GITHUB_REF_NAME}" macos/Ratres-*.dmg --clobber
       - uses: actions/upload-artifact@v4
         if: always()
         with:

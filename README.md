@@ -23,7 +23,7 @@ The full guide, with the format of every import file, is in the [documentation](
 
 ## Installing
 
-Ratres comes as a Flatpak, from the signed [ThinkOpen Flatpak repository](https://flatpak.thinkopen.ro/), and as an AppImage, on the [releases page](https://github.com/ThinkRoot99/Ratres/releases). Both run on Debian 13, Ubuntu 24.04 and Linux Mint 22 or newer, Fedora, openSUSE Leap 16, Arch and other distributions at least as recent. For macOS 15 or newer there are `.dmg` files on the same releases page.
+Ratres comes as a Flatpak, from the signed [ThinkOpen Flatpak repository](https://flatpak.thinkopen.ro/), and as an AppImage, on the [releases page](https://github.com/ThinkRoot99/Ratres/releases). Both run on Debian 13, Ubuntu 24.04 and Linux Mint 22 or newer, Fedora, openSUSE Leap 16, Arch and other distributions at least as recent.
 
 ### Flatpak (recommended)
 
@@ -58,15 +58,6 @@ The AppImage carries everything it needs; nothing else has to be installed.
 
 At every start, Ratres adds itself to the applications menu. If you move the file, the menu entry follows it at the next start. For a new version, download it, start it once and delete the old file; Gear Lever and AppImageUpdate can also update it.
 
-### macOS
-
-The [releases page](https://github.com/ThinkRoot99/Ratres/releases) has `Ratres-<version>-macos-arm64.dmg` for Macs with Apple Silicon and `Ratres-<version>-macos-x86_64.dmg` for Intel Macs, both for macOS 15 or newer. The macOS version is new and has only been tried on virtual Macs.
-
-1. Open the `.dmg` and drag Ratres onto Applications.
-2. Ratres is not signed by Apple, so macOS stops it the first time: go to System Settings, Privacy & Security, and press Open Anyway; or run `xattr -dr com.apple.quarantine /Applications/Ratres.app`.
-
-Shortcuts use ⌘ instead of Ctrl. The `.dmg` files are built on GitHub Actions (`.github/workflows/macos.yml`, `macos/construieste.sh`): GTK and libadwaita from Homebrew, gathered inside `Ratres.app`.
-
 ### Uninstalling
 
 Uninstalling removes the app, not your list: it stays in `~/.ratres`.
@@ -78,8 +69,6 @@ rm ~/.local/share/applications/io.github.ThinkRoot99.Ratres.desktop
 rm ~/.local/share/icons/hicolor/scalable/apps/io.github.ThinkRoot99.Ratres.svg
 rm ~/.local/share/icons/hicolor/symbolic/apps/io.github.ThinkRoot99.Ratres-symbolic.svg
 ```
-
-**macOS:** move Ratres from Applications to the Bin.
 
 **Flatpak:**
 

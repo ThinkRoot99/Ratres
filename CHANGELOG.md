@@ -6,9 +6,6 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 
 ## [Unreleased]
 
-### Added
-- **macOS**: `.dmg` files for Macs with Apple Silicon and with Intel (macOS 15 or newer), built on GitHub Actions; on a Mac, shortcuts use ⌘. Not signed by Apple; tried only on virtual Macs. The 0.4.0 files are on the releases page.
-
 ## [0.4.0] - 2026-12-11
 
 ### Added
