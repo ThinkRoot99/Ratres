@@ -2,7 +2,7 @@
 
 All notable changes to Ratres are listed here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Versions before 1.0 are development versions, usable every day; 1.0 will be the first stable release.
+Ratres is stable: new versions come as new features are ready, and there is no set date for a 1.0.
 
 ## [Unreleased]
 
