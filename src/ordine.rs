@@ -244,8 +244,31 @@ pub fn location_summary(products: &[Product], location: &str) -> Vec<(String, u3
     out
 }
 
+/// Rezumatul unei categorii pentru eticheta ei: câte bucăți are fiecare subcategorie; lucrurile fără subcategorie
+/// apar cu numele lor. Cele mai multe întâi.
+pub fn category_summary(products: &[Product], category: &str) -> Vec<(String, u32)> {
+    let mut out: Vec<(String, u32)> = Vec::new();
+    for p in products.iter().filter(|p| fold(p.categorie.trim()) == fold(category.trim())) {
+        let mut keys = subcategories(&p.subcategorie);
+        if keys.is_empty() {
+            keys.push(p.produs.trim().to_string());
+        }
+        for key in keys {
+            match out.iter_mut().find(|(k, _)| fold(k) == fold(&key)) {
+                Some(e) => e.1 += p.cantitate.max(1),
+                None => out.push((key, p.cantitate.max(1))),
+            }
+        }
+    }
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| fold(&a.0).cmp(&fold(&b.0))));
+    out
+}
+
 /// Cel mult atâtea rânduri în codul QR; restul se adună într-un rând „și încă …”, ca un cod să rămână ușor de citit.
 pub const QR_LINES: usize = 12;
+
+/// Cel mult atâtea litere are un rând din codul QR.
+pub const QR_NAME: usize = 28;
 
 /// Textul din codul QR: numele locației, descrierea ei (dacă are), apoi câte un rând pentru fiecare fel de lucruri.
 /// Se citește cu orice telefon, fără aplicație și fără internet.
@@ -255,11 +278,20 @@ pub fn qr_text(location: &str, description: &str, summary: &[(String, u32)]) -> 
         lines.push(description.trim().to_string());
     }
     for (k, n) in summary.iter().take(QR_LINES) {
+        // numele lungi se scurtează, ca un cod cu multe rânduri să rămână ușor de citit de telefon
+        let k = k.trim();
+        let k = if k.chars().count() > QR_NAME { format!("{}…", k.chars().take(QR_NAME - 1).collect::<String>().trim_end()) } else { k.to_string() };
         lines.push(format!("{k} ({n})"));
     }
     if summary.len() > QR_LINES {
         let rest: u32 = summary[QR_LINES..].iter().map(|e| e.1).sum();
-        lines.push(if crate::i18n::ro() { format!("și încă {rest} bucăți") } else { format!("and {rest} more") });
+        lines.push(match (crate::i18n::ro(), rest) {
+            (true, 1) => "și încă o bucată".to_string(),
+            // „de” după 0 și după 20-99 din ultimele două cifre: 20 de, 120 de; nu după 2-19 sau 101-119
+            (true, n) if n % 100 == 0 || n % 100 >= 20 => format!("și încă {n} de bucăți"),
+            (true, n) => format!("și încă {n} bucăți"),
+            (false, n) => format!("and {n} more"),
+        });
     }
     lines.join("\n")
 }
@@ -345,6 +377,12 @@ mod tests {
         let s = location_summary(&l, "Cutia 1");
         assert_eq!(s, [("HDD-uri".to_string(), 4), ("Cabluri".to_string(), 1)]);
         assert_eq!(qr_text("Cutia 1", "", &s), "Cutia 1\nHDD-uri (4)\nCabluri (1)");
+        let list = vec![p(1, "WD Blue", "", "Stocare", "HDD"), p(2, "Seagate", "", "Stocare", "HDD"), p(3, "Samsung 860", "", "Stocare", "SSD"), p(4, "Stick 32 GB", "", "Stocare", ""), p(5, "Mouse", "", "Periferice", "")];
+        let names = |v: Vec<(String, u32)>| v.into_iter().map(|(k, n)| format!("{k} ({n})")).collect::<Vec<_>>();
+        assert_eq!(names(category_summary(&list, "stocare")), ["HDD (2)", "SSD (1)", "Stick 32 GB (1)"]);
+        assert_eq!(names(category_summary(&list, "Periferice")), ["Mouse (1)"]);
+        let long = vec![("Cablu ethernet Cat 8 ARISKEEN 20 metri, 40 Gbps".to_string(), 1)];
+        assert_eq!(qr_text("Cabluri", "", &long), "Cabluri\nCablu ethernet Cat 8 ARISKE… (1)");
         assert_eq!(qr_text("Cutia 1", " piese vechi ", &s[..1]), "Cutia 1\npiese vechi\nHDD-uri (4)");
     }
 }

@@ -7,7 +7,7 @@ use crate::product_manager::{ProductManager, copy_image_to_app_folder, delete_or
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -44,6 +44,8 @@ pub struct Ui {
     incoming_descriptions: RefCell<BTreeMap<String, String>>,
     descriptions: RefCell<crate::locatii::Descriptions>,
     sidebar_filters: RefCell<Vec<Option<Filter>>>,
+    /// categoriile deschise în stânga (cu subcategoriile la vedere), scrise cu `fold`
+    open_cats: RefCell<BTreeSet<String>>,
     search: gtk::SearchEntry,
     sidebar: gtk::ListBox,
     list: gtk::ListBox,
@@ -114,7 +116,7 @@ pub fn build(app: &adw::Application) {
     ]));
     first.append_submenu(Some(t("Tipărește", "Print")), &section(&[
         (t("Lucrurile afișate acum în listă…", "The items the list shows now…"), "win.print"),
-        (t("Etichete cu cod QR pentru cutii și locații…", "QR code labels for boxes and locations…"), "win.print-labels"),
+        (t("Etichete cu cod QR, pe locații sau pe categorii…", "QR code labels, by location or by category…"), "win.print-labels"),
     ]));
     first.append_submenu(Some(t("Importă și exportă", "Import and export")), &section(&[
         (t("Importă lucruri dintr-un fișier (ZIP, JSON, CSV)…", "Import items from a file (ZIP, JSON, CSV)…"), "win.import"),
@@ -276,6 +278,7 @@ pub fn build(app: &adw::Application) {
         incoming_descriptions: RefCell::new(BTreeMap::new()),
         descriptions: RefCell::new(crate::locatii::Descriptions::load(PathBuf::from(crate::locatii::FILE))),
         sidebar_filters: RefCell::new(Vec::new()),
+        open_cats: RefCell::new(BTreeSet::new()),
         search,
         sidebar,
         list,
@@ -374,6 +377,7 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
     action("export-json", Rc::new(|ui| ui.export(Export::Json)));
     action("undo-import", Rc::new(|ui| ui.undo_import()));
     action("print-labels", Rc::new(|ui| ui.print_labels()));
+    action("print-this-label", Rc::new(|ui| ui.print_this_label()));
     action("tidy", Rc::new(|ui| ui.show_tidy()));
     action("edit-location", Rc::new(|ui| match ui.filter.borrow().clone() {
         Filter::Category(_) | Filter::Sub(..) if ui.search.text().trim().is_empty() => ui.edit_category(),
@@ -435,6 +439,49 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
     });
     ui.sidebar.add_controller(menu_key);
 
+    // clic pe săgeata unei categorii: strânge sau deschide subcategoriile, fără să schimbe alegerea
+    let arrow_click = gtk::GestureClick::builder().button(1).propagation_phase(gtk::PropagationPhase::Capture).build();
+    let weak = Rc::downgrade(ui);
+    arrow_click.connect_pressed(move |g, _, x, y| {
+        let Some(ui) = weak.upgrade() else { return };
+        let on_arrow = ui.sidebar.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|w| w.widget_name() == "ratres-arrow" && w.downcast_ref::<gtk::Image>().is_some_and(|i| i.icon_name().is_some_and(|n| !n.is_empty())));
+        let Some(row) = ui.sidebar.row_at_y(y as i32) else { return };
+        if !on_arrow {
+            return;
+        }
+        if let Some(Some(Filter::Category(c))) = ui.sidebar_filters.borrow().get(row.index() as usize).cloned() {
+            g.set_state(gtk::EventSequenceState::Claimed);
+            ui.toggle_cat(&c, None);
+        }
+    });
+    ui.sidebar.add_controller(arrow_click);
+    let arrow_keys = gtk::EventControllerKey::new();
+    let weak = Rc::downgrade(ui);
+    arrow_keys.connect_key_pressed(move |_, key, _, _| {
+        let Some(ui) = weak.upgrade() else { return glib::Propagation::Proceed };
+        let open = match key {
+            gdk::Key::Right | gdk::Key::KP_Right | gdk::Key::plus | gdk::Key::KP_Add => true,
+            gdk::Key::Left | gdk::Key::KP_Left | gdk::Key::minus | gdk::Key::KP_Subtract => false,
+            _ => return glib::Propagation::Proceed,
+        };
+        let current = ui.filter.borrow().clone();
+        match current {
+            Filter::Category(c) => {
+                ui.toggle_cat(&c, Some(open));
+                glib::Propagation::Stop
+            }
+            // ← pe o subcategorie urcă la categoria ei și o strânge
+            Filter::Sub(c, _) if !open => {
+                *ui.filter.borrow_mut() = Filter::Category(c.clone());
+                ui.toggle_cat(&c, Some(false));
+                ui.refresh_list();
+                glib::Propagation::Stop
+            }
+            _ => glib::Propagation::Proceed,
+        }
+    });
+    ui.sidebar.add_controller(arrow_keys);
+
     // alegerea din stânga
     let weak = Rc::downgrade(ui);
     ui.sidebar.connect_row_selected(move |_, row| {
@@ -445,6 +492,9 @@ fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
         let Some(row) = row else { return };
         let f = ui.sidebar_filters.borrow().get(row.index() as usize).cloned().flatten();
         if let Some(f) = f {
+            if let Filter::Category(c) = &f {
+                ui.open_only(c);
+            }
             *ui.filter.borrow_mut() = f;
             if !ui.search.text().is_empty() {
                 ui.busy.set(true);
@@ -649,6 +699,56 @@ impl Ui {
         out
     }
 
+    /// Deschide categoria aleasă și le strânge pe celelalte, ca lista din stânga să rămână scurtă.
+    /// Se reface după semnalul în care a fost chemată (nu se poate reface lista din mijlocul alegerii).
+    fn open_only(self: &Rc<Self>, category: &str) {
+        let key = fold(category);
+        let has_subs = self.categories().iter().any(|(c, s, _)| fold(c) == key && !s.is_empty());
+        let mut open = self.open_cats.borrow_mut();
+        let wanted: BTreeSet<String> = if has_subs { [key].into() } else { BTreeSet::new() };
+        if *open == wanted {
+            return;
+        }
+        *open = wanted;
+        drop(open);
+        self.refresh_sidebar_later();
+    }
+
+    /// Strânge (Some(false)), deschide (Some(true)) sau întoarce (None) o categorie, păstrând alegerea.
+    fn toggle_cat(self: &Rc<Self>, category: &str, open: Option<bool>) {
+        let key = fold(category);
+        let now = self.open_cats.borrow().contains(&key);
+        let want = open.unwrap_or(!now);
+        if want == now {
+            return;
+        }
+        if want {
+            self.open_cats.borrow_mut().insert(key);
+        } else {
+            self.open_cats.borrow_mut().remove(&key);
+            // o subcategorie aleasă care se ascunde lasă locul categoriei ei
+            let parent = matches!(&*self.filter.borrow(), Filter::Sub(c, _) if fold(c) == fold(category));
+            if parent {
+                *self.filter.borrow_mut() = Filter::Category(category.to_string());
+                self.refresh_list();
+            }
+        }
+        self.refresh_sidebar_later();
+    }
+
+    /// Reface lista din stânga după semnalul curent; dacă focusul era în ea, rămâne pe rândul ales.
+    fn refresh_sidebar_later(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let had_focus = gtk::prelude::GtkWindowExt::focus(&ui.window).is_some_and(|f| f.is_ancestor(&ui.sidebar));
+            ui.refresh_sidebar();
+            if had_focus && let Some(row) = ui.sidebar.selected_row() {
+                row.grab_focus();
+            }
+        });
+    }
+
     fn refresh_sidebar(&self) {
         self.busy.set(true);
         while let Some(c) = self.sidebar.first_child() {
@@ -657,10 +757,25 @@ impl Ui {
         let mut filters: Vec<Option<Filter>> = Vec::new();
         let total = self.manager.borrow().products().len();
         let none = self.manager.borrow().products().iter().filter(|p| p.categorie.trim().is_empty()).count();
-        let add_row = |filters: &mut Vec<Option<Filter>>, label: &str, count: usize, icon: Option<&str>, indent: bool, f: Filter| {
+        // arrow: None = fără loc de săgeată; Some(None) = loc gol; Some(Some(deschisă)) = săgeata categoriei
+        let add_row = |filters: &mut Vec<Option<Filter>>, label: &str, count: usize, icon: Option<&str>, indent: bool, arrow: Option<Option<bool>>, f: Filter| {
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
             if indent {
-                b.set_margin_start(26);
+                b.set_margin_start(52);
+            }
+            if let Some(a) = arrow {
+                // săgeata care strânge sau deschide subcategoriile; categoriile fără subcategorii au un loc gol, ca să stea la rând
+                let img = gtk::Image::from_icon_name(match a {
+                    Some(true) => "pan-down-symbolic",
+                    Some(false) => "pan-end-symbolic",
+                    None => "",
+                });
+                img.set_widget_name("ratres-arrow");
+                img.set_pixel_size(16);
+                if a.is_some() {
+                    img.set_tooltip_text(Some(t("Strânge sau deschide subcategoriile (← →)", "Collapse or expand the subcategories (← →)")));
+                }
+                b.append(&img);
             }
             if let Some(i) = icon {
                 b.append(&gtk::Image::from_icon_name(i));
@@ -677,26 +792,34 @@ impl Ui {
             self.sidebar.append(&row);
             filters.push(None);
         };
-        add_row(&mut filters, t("Toate", "All items"), total, Some("view-grid-symbolic"), false, Filter::All);
+        add_row(&mut filters, t("Toate", "All items"), total, Some("view-grid-symbolic"), false, None, Filter::All);
         let cats = self.categories();
         if !cats.is_empty() || none > 0 {
             add_section(&mut filters, t("Categorii", "Categories"));
         }
+        // subcategoria aleasă își ține categoria deschisă
+        if let Filter::Sub(c, _) = &*self.filter.borrow() {
+            self.open_cats.borrow_mut().insert(fold(c));
+        }
         for (c, subs, n) in &cats {
-            add_row(&mut filters, c, *n, Some("folder-symbolic"), false, Filter::Category(c.clone()));
-            for (s, k) in subs {
-                add_row(&mut filters, s, *k, None, true, Filter::Sub(c.clone(), s.clone()));
+            let open = self.open_cats.borrow().contains(&fold(c));
+            let arrow = if subs.is_empty() { None } else { Some(open) };
+            add_row(&mut filters, c, *n, Some("folder-symbolic"), false, Some(arrow), Filter::Category(c.clone()));
+            if open {
+                for (s, k) in subs {
+                    add_row(&mut filters, s, *k, None, true, None, Filter::Sub(c.clone(), s.clone()));
+                }
             }
         }
         if none > 0 {
-            add_row(&mut filters, t("Fără categorie", "No category"), none, Some("folder-open-symbolic"), false, Filter::NoCategory);
+            add_row(&mut filters, t("Fără categorie", "No category"), none, Some("folder-open-symbolic"), false, Some(None), Filter::NoCategory);
         }
         let locs = self.locations();
         if !locs.is_empty() {
             add_section(&mut filters, t("Locații", "Locations"));
         }
         for (l, n) in &locs {
-            add_row(&mut filters, l, *n, Some("mark-location-symbolic"), false, Filter::Location(l.clone()));
+            add_row(&mut filters, l, *n, Some("mark-location-symbolic"), false, None, Filter::Location(l.clone()));
         }
         // rămâne aleasă aceeași intrare, dacă mai există
         let current = self.filter.borrow().clone();
@@ -1280,10 +1403,16 @@ impl Ui {
         match filter {
             Some(Filter::Location(_)) => {
                 model.append(Some(t("Numele și descrierea…", "Name and description…")), Some("win.edit-location"));
-                model.append(Some(t("Tipărește eticheta…", "Print its label…")), Some("win.print-labels"));
+                model.append(Some(t("Tipărește eticheta…", "Print its label…")), Some("win.print-this-label"));
             }
-            Some(Filter::Category(_)) => model.append(Some(t("Redenumește categoria…", "Rename the category…")), Some("win.edit-location")),
-            Some(Filter::Sub(..)) => model.append(Some(t("Redenumește subcategoria…", "Rename the subcategory…")), Some("win.edit-location")),
+            Some(Filter::Category(_)) => {
+                model.append(Some(t("Redenumește categoria…", "Rename the category…")), Some("win.edit-location"));
+                model.append(Some(t("Tipărește eticheta categoriei…", "Print the category's label…")), Some("win.print-this-label"));
+            }
+            Some(Filter::Sub(..)) => {
+                model.append(Some(t("Redenumește subcategoria…", "Rename the subcategory…")), Some("win.edit-location"));
+                model.append(Some(t("Tipărește eticheta categoriei…", "Print the category's label…")), Some("win.print-this-label"));
+            }
             _ => return false,
         }
         if !self.search.text().is_empty() {
@@ -1449,19 +1578,78 @@ impl Ui {
         names.into_iter().map(|l| (l.clone(), d.get(&l).unwrap_or_default().to_string(), crate::ordine::location_summary(products, &l))).collect()
     }
 
-    /// Etichetele: pentru locația aleasă, sau pentru toate locațiile.
-    fn print_labels(self: &Rc<Self>) {
+    /// Etichetele pe categorii: numele categoriei mare, iar în cod și în clar subcategoriile cu bucățile lor
+    /// (lucrurile fără subcategorie, cu numele lor).
+    fn category_labels(&self, products: &[Product], names: Vec<String>) -> Vec<super::tiparire::Label> {
+        names.into_iter().map(|c| (c.clone(), String::new(), crate::ordine::category_summary(products, &c))).collect()
+    }
+
+    /// Eticheta intrării alese în stânga (din meniul de clic dreapta): locația, sau categoria (și pentru o subcategorie).
+    fn print_this_label(self: &Rc<Self>) {
         self.flush_save();
         let products = self.manager.borrow().products().to_vec();
-        let names: Vec<String> = match self.chosen_location() {
-            Some(l) => vec![l],
-            None => self.locations().into_iter().map(|(l, _)| l).collect(),
+        let labels = match self.filter.borrow().clone() {
+            Filter::Location(l) => self.labels(&products, vec![l]),
+            Filter::Category(c) | Filter::Sub(c, _) => self.category_labels(&products, vec![c]),
+            _ => return,
         };
-        if names.is_empty() {
-            self.toast(t("Nu ai încă nicio locație: scrie locația lucrurilor tale și apoi tipărești etichetele.", "You have no locations yet: fill in where your items are, then print the labels."));
+        super::tiparire::print_labels(&self.window, labels, None);
+    }
+
+    /// Etichetele: întâi alegi pe locații sau pe categorii. Ce e ales în stânga (o locație, o categorie sau o
+    /// subcategorie) dă o singură etichetă; altfel câte una pentru fiecare locație sau categorie.
+    fn print_labels(self: &Rc<Self>) {
+        self.flush_save();
+        let has_locations = !self.locations().is_empty();
+        let has_categories = !self.categories().is_empty();
+        if !has_locations && !has_categories {
+            self.toast(t(
+                "Nu ai încă nicio locație și nicio categorie: scrie unde sunt lucrurile sau din ce categorie fac parte, apoi tipărești etichetele.",
+                "You have no locations or categories yet: fill in where your items are or which category they belong to, then print the labels.",
+            ));
             return;
         }
-        super::tiparire::print_labels(&self.window, self.labels(&products, names), None);
+        let dialog = adw::AlertDialog::new(
+            Some(t("Ce etichete tipărești?", "Which labels do you print?")),
+            Some(t(
+                "Pe locații: câte o etichetă pentru fiecare cutie sau loc, cu ce e în el. Pe categorii: câte o etichetă pentru fiecare categorie, cu subcategoriile ei. Dacă ai ales ceva în stânga, se tipărește doar eticheta aceea.",
+                "By location: one label for each box or place, with what is in it. By category: one label for each category, with its subcategories. If you picked something on the left, only that label is printed.",
+            )),
+        );
+        dialog.add_response("cancel", t("Renunță", "Cancel"));
+        dialog.add_response("locations", t("Pe locații", "By location"));
+        dialog.add_response("categories", t("Pe categorii", "By category"));
+        dialog.set_response_enabled("locations", has_locations);
+        dialog.set_response_enabled("categories", has_categories);
+        let chosen_category = matches!(&*self.filter.borrow(), Filter::Category(_) | Filter::Sub(..));
+        let default = if (chosen_category || !has_locations) && has_categories { "categories" } else { "locations" };
+        dialog.set_response_appearance(default, adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some(default));
+        dialog.set_close_response("cancel");
+        let weak = Rc::downgrade(self);
+        dialog.connect_response(None, move |_, response| {
+            let Some(ui) = weak.upgrade() else { return };
+            let products = ui.manager.borrow().products().to_vec();
+            let labels = match response {
+                "locations" => {
+                    let names = match ui.chosen_location() {
+                        Some(l) => vec![l],
+                        None => ui.locations().into_iter().map(|(l, _)| l).collect(),
+                    };
+                    ui.labels(&products, names)
+                }
+                "categories" => {
+                    let names = match &*ui.filter.borrow() {
+                        Filter::Category(c) | Filter::Sub(c, _) => vec![c.clone()],
+                        _ => ui.categories().into_iter().map(|(c, _, _)| c).collect(),
+                    };
+                    ui.category_labels(&products, names)
+                }
+                _ => return,
+            };
+            super::tiparire::print_labels(&ui.window, labels, None);
+        });
+        dialog.present(Some(&self.window));
     }
 
     /// Fereastra „Pune ordine în listă”: locațiile care par aceleași și categoriile sugerate.
@@ -1656,6 +1844,8 @@ impl Ui {
                     (t("Mergi la categoria 1…9", "Go to category 1…9"), "<Control>1"),
                     (t("Redenumește categoria, subcategoria sau locația aleasă", "Rename the selected category, subcategory or location"), "<Shift>F2"),
                     (t("Meniul intrării alese în stânga", "The menu of the entry selected on the left"), "<Shift>F10"),
+                    (t("Deschide categoria aleasă (subcategoriile)", "Expand the selected category (subcategories)"), "Right"),
+                    (t("Strânge categoria aleasă", "Collapse the selected category"), "Left"),
                 ],
             ),
             (
@@ -1753,6 +1943,13 @@ fn probe(ui: &Rc<Ui>) {
     }
     if std::env::var_os("RATRES_ORDINE").is_some() {
         ui.show_tidy();
+    }
+    if let Ok(f) = std::env::var("RATRES_ETICHETE_CATEGORII") {
+        let products = ui.manager.borrow().products().to_vec();
+        let labels = ui.category_labels(&products, ui.categories().into_iter().map(|(c, _, _)| c).collect());
+        super::tiparire::print_labels(&ui.window, labels, Some(PathBuf::from(f)));
+        ui.window.close();
+        return;
     }
     if let Ok(f) = std::env::var("RATRES_ETICHETE") {
         let products = ui.manager.borrow().products().to_vec();

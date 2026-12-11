@@ -6,6 +6,14 @@ Versions before 1.0 are development versions, usable every day; 1.0 will be the 
 
 ## [Unreleased]
 
+### Added
+- **Labels by category**: QR code labels can now be printed by location or by category (each category with its subcategories and how many of each; items without a subcategory appear by name). Right-clicking a category or subcategory on the left has „Print the category's label…”.
+- **Collapsible categories**: on the left, categories with subcategories are collapsed, with an arrow. Picking a category opens it and closes the others; the arrow, ← and → (or + and −) open and close one without changing the selection.
+
+### Fixed
+- Long item names are shortened inside the QR code, so a label with many lines stays readable by a phone; the text printed next to the code is unchanged.
+- The QR code says „și încă 33 de bucăți” (with „de”) in Romanian.
+
 ### Changed
 - **Search is more precise**: words match from the start of a word („ram” no longer finds „Programator”), numbers only as whole numbers („2” no longer finds „2.5” or „250”), and a number followed by its unit is searched together („2 tb”, „2tb” and „2 TB” are the same; „2 tb” no longer finds a 1 TB disk of 2.5"). „2,5” and „2.5” are the same number, and „cutia 1” also finds „Cutia 01”.
 - **Contact address**: all ThinkOpen projects now share one address, contact@thinkopen.ro (About → Support questions, the website).
