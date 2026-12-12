@@ -71,5 +71,7 @@ while queue:
                 subprocess.run(["install_name_tool", "-id", PREFIX + name, dest], check=True, capture_output=True)
             copied[real] = name
             queue.append((dest, real))
-        subprocess.run(["install_name_tool", "-change", dep, PREFIX + name, f], check=True, capture_output=True)
+        r = subprocess.run(["install_name_tool", "-change", dep, PREFIX + name, f], capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit(f"install_name_tool nu poate schimba {dep} în {f}:\n{r.stderr}")
 print(f"{len(copied)} biblioteci în {FW}")

@@ -58,18 +58,20 @@ jobs:
           # librsvg (pentru iconițele .svg) se compilează aici, cu Rust-ul din GitHub: în MacPorts ar cere tot Rust-ul
           # compilat (ore), iar varianta veche fără Rust nu se mai compilează. gtk4 și tema de iconițe cer doar fișierul
           # librsvg-2.0.pc, oricine l-ar fi pus.
-          if [ ! -f /opt/local/lib/pkgconfig/librsvg-2.0.pc ]; then
+          # (semnul din share/ arată că e compilat cu loc pentru căile schimbate la împachetare: headerpad)
+          if [ ! -f /opt/local/share/ratres-librsvg-2 ]; then
               V=2.58.5
               curl -fsSL -o /tmp/librsvg.tar.xz https://download.gnome.org/sources/librsvg/2.58/librsvg-$V.tar.xz
               echo "224233a0e347d38c415f15a49f0e0885313e3ecc18f3192055f9304dd2f3a27a  /tmp/librsvg.tar.xz" | shasum -a 256 -c
               mkdir -p /tmp/librsvg && tar -C /tmp/librsvg --strip-components=1 -xJf /tmp/librsvg.tar.xz
               cd /tmp/librsvg
-              CC=clang CFLAGS="-O2 -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" LDFLAGS="-L/opt/local/lib -lobjc" \
+              CC=clang CFLAGS="-O2 -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" LDFLAGS="-L/opt/local/lib -lobjc -Wl,-headerpad_max_install_names" \
                   ./configure --prefix=/opt/local --disable-introspection --enable-vala=no --disable-gtk-doc \
                   --enable-pixbuf-loader --disable-Bsymbolic
               make -j"$(sysctl -n hw.ncpu)"
               sudo make install
               sudo /opt/local/bin/gdk-pixbuf-query-loaders --update-cache
+              sudo touch /opt/local/share/ratres-librsvg-2
               cd -
           fi
           sudo port -N install gtk4 libadwaita adwaita-icon-theme hicolor-icon-theme
