@@ -24,7 +24,8 @@ C=$APP/Contents
 R=$C/Resources
 
 echo "== cargo build"
-RATRES_PACHET=1 cargo build --release --locked
+# headerpad: loc în program pentru căile spre Frameworks/, mai lungi decât cele din /opt/local/lib
+RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-headerpad_max_install_names" RATRES_PACHET=1 cargo build --release --locked
 
 rm -rf "$OUT"
 mkdir -p "$C/MacOS" "$C/Frameworks" "$R/share/icons" "$R/share/glib-2.0/schemas" "$R/lib"
