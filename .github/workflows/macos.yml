@@ -1,7 +1,8 @@
 # Ratres pentru macOS: construiește .dmg-ul pe un Mac din GitHub Actions, îl pornește o dată și face o captură.
 # Se pornește de mână (Actions → macOS → Run workflow); .dmg-ul și captura rămân la „Artifacts”.
 # Bibliotecile (GTK, libadwaita și tot ce le trebuie) se compilează cu MacPorts pentru macOS 13 Ventura, ca pachetul să
-# meargă și pe Mac-uri mai vechi decât cele din GitHub (macOS 15). Prima parte durează 2-3 ore.
+# meargă și pe Mac-uri mai vechi decât cele din GitHub (macOS 15). Prima dată durează 2-3 ore; după aceea, bibliotecile
+# vin din încercarea anterioară (cache).
 name: macOS
 on:
   workflow_dispatch:
@@ -17,30 +18,74 @@ jobs:
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
+      # bibliotecile compilate la o încercare anterioară (MacPorts întreg, din /opt/local), ca să nu se ia de la capăt
+      - name: MacPorts din încercarea anterioară
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/macports.tar.gz
+          key: macports13-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: macports13-${{ matrix.os }}-
       - name: MacPorts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eux
-          major=$(sw_vers -productVersion | cut -d. -f1)
-          # adresa pachetului MacPorts pentru macOS-ul de aici (cu cheia GitHub a construcției, altfel GitHub refuză)
-          url=$(gh release view -R macports/macports-base --json assets -q '.assets[].url' | grep -E -- "-${major}-[A-Za-z]+\.pkg$" | head -1)
-          test -n "$url"
-          curl -fsSL -o /tmp/macports.pkg "$url"
-          sudo installer -pkg /tmp/macports.pkg -target /
+          if [ -f /tmp/macports.tar.gz ]; then
+              sudo tar -C / -xzf /tmp/macports.tar.gz
+              rm -f /tmp/macports.tar.gz
+          else
+              major=$(sw_vers -productVersion | cut -d. -f1)
+              # adresa pachetului MacPorts pentru macOS-ul de aici (cu cheia GitHub a construcției, altfel GitHub refuză)
+              url=$(gh release view -R macports/macports-base --json assets -q '.assets[].url' | grep -E -- "-${major}-[A-Za-z]+\.pkg$" | head -1)
+              test -n "$url"
+              curl -fsSL -o /tmp/macports.pkg "$url"
+              sudo installer -pkg /tmp/macports.pkg -target /
+              # totul compilat aici, pentru macOS 13, cu desenarea macOS (quartz), fără X11
+              echo "macosx_deployment_target $MACOSX_DEPLOYMENT_TARGET" | sudo tee -a /opt/local/etc/macports/macports.conf
+              echo "buildfromsource always" | sudo tee -a /opt/local/etc/macports/macports.conf
+              echo "-x11 +quartz +no_x11" | sudo tee -a /opt/local/etc/macports/variants.conf
+          fi
           echo /opt/local/sbin >> "$GITHUB_PATH"
           echo /opt/local/bin >> "$GITHUB_PATH"
-          # totul compilat aici, pentru macOS 13, cu desenarea macOS (quartz), fără X11
-          echo "macosx_deployment_target $MACOSX_DEPLOYMENT_TARGET" | sudo tee -a /opt/local/etc/macports/macports.conf
-          echo "buildfromsource always" | sudo tee -a /opt/local/etc/macports/macports.conf
-          echo "-x11 +quartz +no_x11" | sudo tee -a /opt/local/etc/macports/variants.conf
           sudo /opt/local/bin/port -N selfupdate
       - name: Biblioteci (MacPorts, compilate pentru macOS 13)
+        env:
+          PKG_CONFIG: /opt/local/bin/pkg-config
+          PKG_CONFIG_PATH: /opt/local/lib/pkgconfig:/opt/local/share/pkgconfig
         run: |
           set -eux
-          # librsvg în varianta fără Rust (doar pentru iconițele .svg), ca să nu se compileze tot Rust-ul
-          sudo port -N install librsvg librsvg.override.fallback=yes
-          sudo port -N install gtk4 libadwaita adwaita-icon-theme hicolor-icon-theme pkgconfig
+          sudo port -N install pkgconfig glib2 cairo pango gdk-pixbuf2 libxml2 freetype harfbuzz
+          # librsvg (pentru iconițele .svg) se compilează aici, cu Rust-ul din GitHub: în MacPorts ar cere tot Rust-ul
+          # compilat (ore), iar varianta veche fără Rust nu se mai compilează. gtk4 și tema de iconițe cer doar fișierul
+          # librsvg-2.0.pc, oricine l-ar fi pus.
+          if [ ! -f /opt/local/lib/pkgconfig/librsvg-2.0.pc ]; then
+              V=2.58.5
+              curl -fsSL -o /tmp/librsvg.tar.xz https://download.gnome.org/sources/librsvg/2.58/librsvg-$V.tar.xz
+              echo "224233a0e347d38c415f15a49f0e0885313e3ecc18f3192055f9304dd2f3a27a  /tmp/librsvg.tar.xz" | shasum -a 256 -c
+              mkdir -p /tmp/librsvg && tar -C /tmp/librsvg --strip-components=1 -xJf /tmp/librsvg.tar.xz
+              cd /tmp/librsvg
+              CC=clang CFLAGS="-O2 -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" LDFLAGS="-L/opt/local/lib -lobjc" \
+                  ./configure --prefix=/opt/local --disable-introspection --enable-vala=no --disable-gtk-doc \
+                  --enable-pixbuf-loader --disable-Bsymbolic
+              make -j"$(sysctl -n hw.ncpu)"
+              sudo make install
+              sudo /opt/local/bin/gdk-pixbuf-query-loaders --update-cache
+              cd -
+          fi
+          sudo port -N install gtk4 libadwaita adwaita-icon-theme hicolor-icon-theme
+      - name: Păstrează MacPorts pentru încercarea următoare
+        if: always()
+        run: |
+          sudo tar -C / -czf /tmp/macports.tar.gz --exclude opt/local/var/macports/build --exclude opt/local/var/macports/distfiles \
+              --exclude opt/local/var/macports/logs opt/local || true
+          mkdir -p macports-logs
+          sudo cp -R /opt/local/var/macports/logs/. macports-logs/ 2>/dev/null || true
+          sudo chown -R "$(whoami)" macports-logs
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: /tmp/macports.tar.gz
+          key: macports13-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Versiuni
         run: pkg-config --modversion gtk4 libadwaita-1 && which pkg-config && rustc --version && sw_vers
       - name: Construiește
@@ -81,3 +126,4 @@ jobs:
             macos/Ratres-*.dmg
             captura-macos*.png
             iesire-*.txt
+            macports-logs/**/main.log
