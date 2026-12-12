@@ -23,28 +23,37 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: /tmp/macports.tar.gz
-          key: macports13-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: macports13-${{ matrix.os }}-
+          key: macports13-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # după arhitectură (ARM64 sau X64), ca Mac-urile Intel și Apple Silicon să nu-și ia unul altuia bibliotecile;
+          # al doilea rând: bibliotecile compilate la încercarea din 12 decembrie 2026, de dinainte de numele de acum
+          restore-keys: |
+            macports13-${{ runner.arch }}-
+            macports13-${{ matrix.os }}-48917096026-
       - name: MacPorts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eux
+          # MacPorts se instalează mereu (face și utilizatorul de sistem „macports”); bibliotecile din încercarea
+          # anterioară, dacă sunt, se pun peste el
+          major=$(sw_vers -productVersion | cut -d. -f1)
+          # adresa pachetului MacPorts pentru macOS-ul de aici (cu cheia GitHub a construcției, altfel GitHub refuză)
+          url=$(gh release view -R macports/macports-base --json assets -q '.assets[].url' | grep -E -- "-${major}-[A-Za-z]+\.pkg$" | head -1)
+          test -n "$url"
+          curl -fsSL -o /tmp/macports.pkg "$url"
+          sudo installer -pkg /tmp/macports.pkg -target /
           if [ -f /tmp/macports.tar.gz ]; then
               sudo tar -C / -xzf /tmp/macports.tar.gz
               rm -f /tmp/macports.tar.gz
-          else
-              major=$(sw_vers -productVersion | cut -d. -f1)
-              # adresa pachetului MacPorts pentru macOS-ul de aici (cu cheia GitHub a construcției, altfel GitHub refuză)
-              url=$(gh release view -R macports/macports-base --json assets -q '.assets[].url' | grep -E -- "-${major}-[A-Za-z]+\.pkg$" | head -1)
-              test -n "$url"
-              curl -fsSL -o /tmp/macports.pkg "$url"
-              sudo installer -pkg /tmp/macports.pkg -target /
-              # totul compilat aici, pentru macOS 13, cu desenarea macOS (quartz), fără X11
-              echo "macosx_deployment_target $MACOSX_DEPLOYMENT_TARGET" | sudo tee -a /opt/local/etc/macports/macports.conf
-              echo "buildfromsource always" | sudo tee -a /opt/local/etc/macports/macports.conf
-              echo "-x11 +quartz +no_x11" | sudo tee -a /opt/local/etc/macports/variants.conf
           fi
+          # totul compilat aici, pentru macOS 13, cu desenarea macOS (quartz), fără X11
+          grep -q '^macosx_deployment_target' /opt/local/etc/macports/macports.conf || \
+              echo "macosx_deployment_target $MACOSX_DEPLOYMENT_TARGET" | sudo tee -a /opt/local/etc/macports/macports.conf
+          grep -q '^buildfromsource' /opt/local/etc/macports/macports.conf || \
+              echo "buildfromsource always" | sudo tee -a /opt/local/etc/macports/macports.conf
+          grep -q '^-x11' /opt/local/etc/macports/variants.conf || \
+              echo "-x11 +quartz +no_x11" | sudo tee -a /opt/local/etc/macports/variants.conf
+          cat /opt/local/etc/macports/variants.conf | grep -v '^#'
           echo /opt/local/sbin >> "$GITHUB_PATH"
           echo /opt/local/bin >> "$GITHUB_PATH"
           sudo /opt/local/bin/port -N selfupdate
@@ -87,7 +96,7 @@ jobs:
         if: always()
         with:
           path: /tmp/macports.tar.gz
-          key: macports13-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: macports13-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Versiuni
         run: pkg-config --modversion gtk4 libadwaita-1 && which pkg-config && rustc --version && sw_vers
       - name: Construiește
