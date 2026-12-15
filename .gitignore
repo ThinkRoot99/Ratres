@@ -12,3 +12,4 @@ appimage/*.AppImage
 appimage/*.zsync
 macos/build/
 macos/*.dmg
+__pycache__/
