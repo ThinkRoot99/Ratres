@@ -14,18 +14,19 @@ RUNTIME=$A/unelte/runtime-x86_64
 
 # Pe btrfs, podman nu poate folosi overlay: imaginile stau, cu driverul btrfs, lângă cele ale lui Lanruj
 # (aceeași imagine cu unelte pentru amândouă; PODMAN_ROOT alege alt loc).
-P="podman --storage-driver=btrfs --root=${PODMAN_ROOT:-$ROOT/../Lanruj/appimage/.podman/root} --runroot=${XDG_RUNTIME_DIR:-/tmp}/lanruj-podman"
+# Funcție, nu variabilă: calea proiectului poate conține spații.
+P() { podman --storage-driver=btrfs --root="${PODMAN_ROOT:-$ROOT/../Lanruj/appimage/.podman/root}" --runroot="${XDG_RUNTIME_DIR:-/tmp}/lanruj-podman" "$@"; }
 IMG=localhost/lanruj-appimage:ubuntu-26.04-zsync
 
 # Imaginea cu uneltele se face o singură dată. (Fără „podman build”: are nevoie de overlay.)
-if ! $P image exists $IMG; then
-    $P rm -f ratres-pregatire >/dev/null 2>&1 || true
-    $P run --name ratres-pregatire -v "$A:/a:ro" docker.io/library/ubuntu:26.04 sh /a/pregateste.sh
-    $P commit -q --change 'ENV PATH=/usr/lib/rust-1.97/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' ratres-pregatire $IMG >/dev/null
-    $P rm ratres-pregatire >/dev/null
+if ! P image exists $IMG; then
+    P rm -f ratres-pregatire >/dev/null 2>&1 || true
+    P run --name ratres-pregatire -v "$A:/a:ro" docker.io/library/ubuntu:26.04 sh /a/pregateste.sh
+    P commit -q --change 'ENV PATH=/usr/lib/rust-1.97/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' ratres-pregatire $IMG >/dev/null
+    P rm ratres-pregatire >/dev/null
 fi
 mkdir -p "$A/build" "$A/.cargo" "$A/.target"
-$P run --rm \
+P run --rm \
     -v "$ROOT:/src:ro" -v "$A/build:/out" -v "$A/.cargo:/root/.cargo" -v "$A/.target:/work/target" \
     $IMG sh /src/appimage/in-container.sh
 
@@ -40,5 +41,5 @@ OFF=$(readelf -S -W "$OUT" 2>/dev/null | sed 's/^ *\[ *[0-9]*\] *//' | awk '$1 =
 printf '%s' "gh-releases-zsync|ThinkRoot99|Ratres|latest|Ratres-*-x86_64.AppImage.zsync" |
     dd of="$OUT" bs=1 seek=$((0x$OFF)) conv=notrunc status=none
 NAME=$(basename "$OUT")
-$P run --rm -v "$A:/a" -w /a $IMG zsyncmake -u "$NAME" -o "$NAME.zsync" "$NAME"
+P run --rm -v "$A:/a" -w /a $IMG zsyncmake -u "$NAME" -o "$NAME.zsync" "$NAME"
 echo "Gata: $OUT ($(du -h "$OUT" | cut -f1))"
