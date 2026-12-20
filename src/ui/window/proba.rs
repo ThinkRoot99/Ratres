@@ -23,7 +23,7 @@ pub(super) fn probe(ui: &Rc<Ui>) {
     }
     if let Ok(f) = std::env::var("RATRES_ETICHETE_CATEGORII") {
         let products = ui.manager.borrow().products().to_vec();
-        let labels = ui.category_labels(&products, ui.categories().into_iter().map(|(c, _, _)| c).collect());
+        let labels = Ui::category_labels(&products, ui.categories().into_iter().map(|(c, _, _)| c).collect());
         crate::ui::tiparire::print_labels(&ui.window, labels, Some(PathBuf::from(f)));
         ui.window.close();
         return;
@@ -111,7 +111,7 @@ fn selftest(ui: &Rc<Ui>) {
         }
         eprintln!("TEST rând ales: {:?}, detalii vizibile: {:?}", ui.selected.get(), ui.detail_stack.visible_child_name());
         ui.d_category.set_text("Componente");
-        let ui2 = ui.clone();
+        let ui2 = ui;
         glib::timeout_add_local_once(std::time::Duration::from_millis(900), move || {
             let id = ui2.selected.get();
             let cat = id.and_then(|i| ui2.manager.borrow().find_by_id(i).map(|p| p.categorie.clone()));

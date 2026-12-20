@@ -21,12 +21,12 @@ impl Ui {
         self.d_state.set_selected(STARI.iter().position(|(k, _, _)| *k == p.stare).unwrap_or(0) as u32);
         self.d_tags.set_text(&p.tag_uri.join(", "));
         self.d_notes.buffer().set_text(&p.note);
-        self.show_picture(&p.cale_imagine);
+        self.show_picture(p.cale_imagine.as_deref());
         self.detail_stack.set_visible_child_name("item");
         self.busy.set(false);
     }
 
-    pub(super) fn show_picture(&self, path: &Option<String>) {
+    pub(super) fn show_picture(&self, path: Option<&str>) {
         match path {
             Some(path) if self.base.join(path).exists() => {
                 self.d_picture.set_filename(Some(self.base.join(path)));
@@ -99,7 +99,7 @@ impl Ui {
         };
         let mut p = Product::new_in(&c, &s);
         if let Filter::Location(l) = &*self.filter.borrow() {
-            p.cutie = l.clone();
+            p.cutie.clone_from(l);
         }
         self.manager.borrow_mut().add(p);
         let id = self.manager.borrow().products().iter().map(|p| p.id).max();
@@ -190,12 +190,9 @@ impl Ui {
         let Some(mut p) = self.current() else { return };
         let old = p.cale_imagine.clone();
         p.cale_imagine = match source {
-            Some(src) => match copy_image_to_app_folder(&src, &self.base.join("images")) {
-                Ok(rel) => Some(rel),
-                Err(_) => {
-                    self.toasts.add_toast(adw::Toast::new(t("Poza nu a putut fi copiată.", "The picture could not be copied.")));
-                    return;
-                }
+            Some(src) => if let Ok(rel) = copy_image_to_app_folder(&src, &self.base.join("images")) { Some(rel) } else {
+                self.toasts.add_toast(adw::Toast::new(t("Poza nu a putut fi copiată.", "The picture could not be copied.")));
+                return;
             },
             None => None,
         };
@@ -203,8 +200,8 @@ impl Ui {
         let id = p.id;
         self.manager.borrow_mut().update(id, p);
         let products: Vec<Product> = self.manager.borrow().products().to_vec();
-        delete_orphaned_image(&products, &old, &new, &self.base);
-        self.show_picture(&new);
+        delete_orphaned_image(&products, old.as_deref(), new.as_deref(), &self.base);
+        self.show_picture(new.as_deref());
         self.refresh_list();
     }
 

@@ -109,7 +109,7 @@ impl Ui {
     /// Id-urile rândurilor alese în listă, în ordinea din listă.
     pub(super) fn chosen_ids(&self) -> Vec<u64> {
         let mut rows = self.list.selected_rows();
-        rows.sort_by_key(|r| r.index());
+        rows.sort_by_key(gtk::prelude::ListBoxRowExt::index);
         rows.iter().filter_map(|r| r.widget_name().parse::<u64>().ok()).collect()
     }
 
@@ -160,7 +160,7 @@ impl Ui {
         let s = fill(&m.sub, t("Subcategorii, despărțite prin virgulă", "Subcategories, separated by commas"), common(&items, |p| subcategories(&p.subcategorie).join(", ")));
         let l = fill(&m.location, t("Locație", "Location"), common(&items, |p| p.cutie.trim().to_string()));
         *m.initial.borrow_mut() = [c, s, l];
-        let state = common(&items, |p| p.stare.clone()).and_then(|st| STARI.iter().position(|(k, _, _)| *k == st)).map(|i| i as u32 + 1).unwrap_or(0);
+        let state = common(&items, |p| p.stare.clone()).and_then(|st| STARI.iter().position(|(k, _, _)| *k == st)).map_or(0, |i| i as u32 + 1);
         m.state.set_selected(state);
         m.initial_state.set(state);
         m.tags.set_text("");
@@ -223,13 +223,13 @@ impl Ui {
             self.d_name.grab_focus();
             self.toast_with_undo(t("Am făcut o copie. Scrie-i numele.", "Made a copy. Type its name."));
         } else {
-            *self.chosen.borrow_mut() = new.clone();
+            self.chosen.borrow_mut().clone_from(&new);
             self.selected.set(None);
             // rândul cu focusul dispare la refacerea listei; GTK ar muta focusul pe un rând nou și l-ar alege doar
             // pe el, așa că focusul trece întâi pe primul rând al copiilor, cu toate copiile alese
             self.refresh_list();
             self.busy.set(true);
-            if let Some(r) = self.list.selected_rows().into_iter().min_by_key(|r| r.index()) {
+            if let Some(r) = self.list.selected_rows().into_iter().min_by_key(gtk::prelude::ListBoxRowExt::index) {
                 r.grab_focus();
             }
             for r in self.list.selected_rows() {

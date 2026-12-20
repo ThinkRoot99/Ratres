@@ -6,6 +6,16 @@ Ratres is stable: new versions come as new features are ready, and there is no s
 
 ## [Unreleased]
 
+### Fixed
+- **Importing a list (`products.json`) only takes pictures from its own folder.** A picture path in the list that pointed elsewhere on the disk (`../…` or a full path) could make Ratres copy that file into its pictures folder; such paths are now skipped.
+- **A ZIP export that would be too big now stops with a message** instead of writing a broken archive (over 4 GB or over 65,535 files).
+- **Importing an archive no longer goes through a shared temporary folder**: the pictures are unpacked next to Ratres's own pictures folder.
+- **Saving the list writes it fully to the disk before replacing the old file**, so a power cut right after saving cannot leave an empty list behind.
+
+### Changed
+- Tidier code: unneeded copies of data are gone and a few functions are simpler. Nothing changes in how Ratres looks or works.
+- Rust 1.97 is now the stated minimum for building Ratres, the version the AppImage is built with.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

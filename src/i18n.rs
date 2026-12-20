@@ -32,6 +32,6 @@ pub fn keys(text: &str) -> String {
 }
 
 /// Tasta principală a scurtăturilor ținută apăsată: Ctrl pe Linux, Cmd pe macOS.
-pub fn primary(mods: gtk::gdk::ModifierType) -> bool {
+pub const fn primary(mods: gtk::gdk::ModifierType) -> bool {
     mods.contains(if cfg!(target_os = "macos") { gtk::gdk::ModifierType::META_MASK } else { gtk::gdk::ModifierType::CONTROL_MASK })
 }

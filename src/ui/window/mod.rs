@@ -328,7 +328,7 @@ pub fn build(app: &adw::Application) {
         toasts,
         d_picture,
         d_picture_stack,
-        d_remove_picture: d_remove_picture.clone(),
+        d_remove_picture,
         d_name,
         d_category,
         d_sub,
@@ -392,7 +392,7 @@ fn moved_text(n: usize) -> String {
     }
 }
 
-pub(crate) fn count_text(n: usize) -> String {
+pub fn count_text(n: usize) -> String {
     if ro() {
         match n {
             0 => "niciun lucru".into(),

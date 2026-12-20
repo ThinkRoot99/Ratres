@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 /// Un lucru din evidență. Numele câmpurilor din products.json rămân cele vechi (produs, cutie, tag_uri,
 /// cale_imagine), ca fișierele de dinainte să se citească fără nicio schimbare; „cutie” e Locația.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct Product {
     // 0 = neatribuit încă; ProductManager::load atribuie id-uri unice reale (>0) la prima încărcare.
     #[serde(default)]
@@ -29,11 +29,13 @@ pub struct Product {
     pub note: String,
 }
 
-fn unu() -> u32 {
+const fn unu() -> u32 {
     1
 }
 
-fn este_unu(n: &u32) -> bool {
+// serde cere semnătura `fn(&T) -> bool` la skip_serializing_if
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn este_unu(n: &u32) -> bool {
     *n == 1
 }
 
@@ -48,8 +50,8 @@ pub const STARI: [(&str, &str, &str); 6] = [
 ];
 
 impl Product {
-    pub fn new_in(categorie: &str, subcategorie: &str) -> Product {
-        Product { categorie: categorie.into(), subcategorie: subcategorie.into(), cantitate: 1, ..Default::default() }
+    pub fn new_in(categorie: &str, subcategorie: &str) -> Self {
+        Self { categorie: categorie.into(), subcategorie: subcategorie.into(), cantitate: 1, ..Default::default() }
     }
 }
 
@@ -68,7 +70,7 @@ pub fn subcategories(s: &str) -> Vec<String> {
 
 pub fn fold(s: &str) -> String {
     s.chars()
-        .flat_map(|c| c.to_lowercase())
+        .flat_map(char::to_lowercase)
         .map(|c| match c {
             'ă' | 'â' | 'á' | 'à' | 'ä' => 'a',
             'î' | 'í' | 'ï' => 'i',

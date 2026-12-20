@@ -6,9 +6,7 @@ impl Ui {
     pub(super) fn visible_items(&self) -> Vec<Product> {
         let m = self.manager.borrow();
         let q = self.search.text().to_string();
-        let mut items: Vec<Product> = if !q.trim().is_empty() {
-            m.search(&q)
-        } else {
+        let mut items: Vec<Product> = if q.trim().is_empty() {
             let f = self.filter.borrow();
             m.products()
                 .iter()
@@ -21,6 +19,8 @@ impl Ui {
                 })
                 .cloned()
                 .collect()
+        } else {
+            m.search(&q)
         };
         items.sort_by_key(|p| (fold(&p.categorie), fold(&p.subcategorie), fold(&p.produs)));
         items
@@ -33,9 +33,7 @@ impl Ui {
         }
         let items = self.visible_items();
         let q = self.search.text().to_string();
-        let title = if !q.trim().is_empty() {
-            format!("{} {}", t("Rezultate pentru", "Results for"), quote(q.trim()))
-        } else {
+        let title = if q.trim().is_empty() {
             match &*self.filter.borrow() {
                 Filter::All => t("Toate", "All items").to_string(),
                 Filter::NoCategory => t("Fără categorie", "No category").to_string(),
@@ -43,6 +41,8 @@ impl Ui {
                 Filter::Sub(c, s) => format!("{c} › {s}"),
                 Filter::Location(l) => l.clone(),
             }
+        } else {
+            format!("{} {}", t("Rezultate pentru", "Results for"), quote(q.trim()))
         };
         self.list_title.set_label(&title);
         let description = match &*self.filter.borrow() {

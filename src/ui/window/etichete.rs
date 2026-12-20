@@ -14,7 +14,7 @@ impl Ui {
 
     /// Etichetele pe categorii: numele categoriei mare, iar în cod și în clar subcategoriile cu bucățile lor
     /// (lucrurile fără subcategorie, cu numele lor).
-    pub(super) fn category_labels(&self, products: &[Product], names: Vec<String>) -> Vec<crate::ui::tiparire::Label> {
+    pub(super) fn category_labels(products: &[Product], names: Vec<String>) -> Vec<crate::ui::tiparire::Label> {
         names.into_iter().map(|c| (c.clone(), crate::ordine::locations_in(products, &c), String::new(), crate::ordine::category_summary(products, &c))).collect()
     }
 
@@ -24,7 +24,7 @@ impl Ui {
         let products = self.manager.borrow().products().to_vec();
         let labels = match self.filter.borrow().clone() {
             Filter::Location(l) => self.labels(&products, vec![l]),
-            Filter::Category(c) | Filter::Sub(c, _) => self.category_labels(&products, vec![c]),
+            Filter::Category(c) | Filter::Sub(c, _) => Self::category_labels(&products, vec![c]),
             _ => return,
         };
         crate::ui::tiparire::print_labels(&self.window, labels, None);
@@ -77,7 +77,7 @@ impl Ui {
                         Filter::Category(c) | Filter::Sub(c, _) => vec![c.clone()],
                         _ => ui.categories().into_iter().map(|(c, _, _)| c).collect(),
                     };
-                    ui.category_labels(&products, names)
+                    Self::category_labels(&products, names)
                 }
                 _ => return,
             };

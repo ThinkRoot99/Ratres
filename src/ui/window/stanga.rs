@@ -11,12 +11,9 @@ impl Ui {
         let mut cats: Vec<CategoryRow> = Vec::new();
         for p in m.products().iter().filter(|p| !p.categorie.trim().is_empty()) {
             let c = p.categorie.trim().to_string();
-            let i = match cats.iter().position(|(x, _, _)| fold(x) == fold(&c)) {
-                Some(i) => i,
-                None => {
-                    cats.push((c, Vec::new(), 0));
-                    cats.len() - 1
-                }
+            let i = if let Some(i) = cats.iter().position(|(x, _, _)| fold(x) == fold(&c)) { i } else {
+                cats.push((c, Vec::new(), 0));
+                cats.len() - 1
             };
             cats[i].2 += 1;
             for s in subcategories(&p.subcategorie) {

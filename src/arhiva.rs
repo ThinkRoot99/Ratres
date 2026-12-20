@@ -32,10 +32,13 @@ fn write_zip(dest: &Path, files: &[(String, Vec<u8>)]) -> io::Result<()> {
     let mut central = Vec::new();
     let mut offset: u32 = 0;
     let (time, date) = dos_now();
+    let too_big = || io::Error::other("arhivă prea mare");
+    let count = u16::try_from(files.len()).map_err(|_| io::Error::other("prea multe fișiere pentru o arhivă"))?;
     for (name, data) in files {
         let crc = crc32(data);
         let size = u32::try_from(data.len()).map_err(|_| io::Error::other("fișier prea mare"))?;
         let n = name.as_bytes();
+        let n_len = u16::try_from(n.len()).map_err(|_| io::Error::other("nume de fișier prea lung"))?;
         // antetul local
         let mut h = Vec::with_capacity(30 + n.len());
         h.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
@@ -47,7 +50,7 @@ fn write_zip(dest: &Path, files: &[(String, Vec<u8>)]) -> io::Result<()> {
         h.extend_from_slice(&crc.to_le_bytes());
         h.extend_from_slice(&size.to_le_bytes());
         h.extend_from_slice(&size.to_le_bytes());
-        h.extend_from_slice(&(n.len() as u16).to_le_bytes());
+        h.extend_from_slice(&n_len.to_le_bytes());
         h.extend_from_slice(&0u16.to_le_bytes());
         h.extend_from_slice(n);
         out.write_all(&h)?;
@@ -63,21 +66,21 @@ fn write_zip(dest: &Path, files: &[(String, Vec<u8>)]) -> io::Result<()> {
         central.extend_from_slice(&crc.to_le_bytes());
         central.extend_from_slice(&size.to_le_bytes());
         central.extend_from_slice(&size.to_le_bytes());
-        central.extend_from_slice(&(n.len() as u16).to_le_bytes());
+        central.extend_from_slice(&n_len.to_le_bytes());
         central.extend_from_slice(&[0; 12]); // extra, comentariu, disc, atribute interne, atribute externe
         central.extend_from_slice(&offset.to_le_bytes());
         central.extend_from_slice(n);
-        offset = offset
-            .checked_add((h.len() + data.len()) as u32)
-            .ok_or_else(|| io::Error::other("arhivă prea mare"))?;
+        offset = u32::try_from(h.len() + data.len()).ok().and_then(|l| offset.checked_add(l)).ok_or_else(too_big)?;
     }
     out.write_all(&central)?;
     let mut end = Vec::with_capacity(22);
     end.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
     end.extend_from_slice(&[0; 4]);
-    end.extend_from_slice(&(files.len() as u16).to_le_bytes());
-    end.extend_from_slice(&(files.len() as u16).to_le_bytes());
-    end.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    let central_len = u32::try_from(central.len()).map_err(|_| too_big())?;
+    offset.checked_add(central_len).ok_or_else(too_big)?;
+    end.extend_from_slice(&count.to_le_bytes());
+    end.extend_from_slice(&count.to_le_bytes());
+    end.extend_from_slice(&central_len.to_le_bytes());
     end.extend_from_slice(&offset.to_le_bytes());
     end.extend_from_slice(&0u16.to_le_bytes());
     out.write_all(&end)?;
@@ -184,7 +187,7 @@ pub fn csv(products: &[Product], ro: bool) -> String {
     out.push_str(&head.iter().map(|h| csv_field(h)).collect::<Vec<_>>().join(","));
     out.push_str("\r\n");
     for p in products {
-        let state = STARI.iter().find(|s| s.0 == p.stare).map(|s| if ro { s.1 } else { s.2 }).unwrap_or("");
+        let state = STARI.iter().find(|s| s.0 == p.stare).map_or("", |s| if ro { s.1 } else { s.2 });
         let state = if p.stare.is_empty() { "" } else { state };
         let row = [
             csv_field(&p.produs),
@@ -204,7 +207,7 @@ pub fn csv(products: &[Product], ro: bool) -> String {
 
 // ---------- importul
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum ImportError {
     /// Nici arhivă Ratres, nici products.json.
     NotAnArchive,
@@ -222,11 +225,11 @@ pub enum ImportError {
 /// Descrierile locațiilor dintr-o arhivă Ratres (locations.json lângă products.json), sau din locations.json de
 /// lângă un products.json importat. Lipsesc la tabele și la listele fără ele.
 pub fn import_descriptions(src: &Path) -> std::collections::BTreeMap<String, String> {
-    let Ok(bytes) = fs::read(src) else { return Default::default() };
+    let Ok(bytes) = fs::read(src) else { return std::collections::BTreeMap::default() };
     if bytes.starts_with(b"PK") {
-        let Ok(files) = read_zip(&bytes) else { return Default::default() };
+        let Ok(files) = read_zip(&bytes) else { return std::collections::BTreeMap::default() };
         let list = files.iter().filter(|(n, _)| n == "products.json" || n.ends_with("/products.json")).min_by_key(|(n, _)| n.matches('/').count());
-        let Some((list, _)) = list else { return Default::default() };
+        let Some((list, _)) = list else { return std::collections::BTreeMap::default() };
         let want = format!("{}{}", &list[..list.len() - "products.json".len()], crate::locatii::FILE);
         return files.iter().find(|(n, _)| *n == want).map(|(_, b)| crate::locatii::parse(b)).unwrap_or_default();
     }
@@ -236,7 +239,7 @@ pub fn import_descriptions(src: &Path) -> std::collections::BTreeMap<String, Str
             return fs::read(side).map(|b| crate::locatii::parse(&b)).unwrap_or_default();
         }
     }
-    Default::default()
+    std::collections::BTreeMap::default()
 }
 
 pub fn import(src: &Path, images_dir: &Path) -> Result<Vec<Product>, ImportError> {
@@ -254,12 +257,18 @@ pub fn import(src: &Path, images_dir: &Path) -> Result<Vec<Product>, ImportError
         p.cale_imagine = p
             .cale_imagine
             .take()
-            .filter(|r| !r.is_empty())
+            .filter(|r| is_safe_relative(r))
             .map(|r| dir.join(r))
             .filter(|f| f.is_file())
             .and_then(|f| copy_image_to_app_folder(&f, images_dir).ok());
     }
     Ok(products)
+}
+
+/// O cale de poză din listă: relativă și fără „..”, ca importul să nu poată copia fișiere din alte locuri.
+fn is_safe_relative(r: &str) -> bool {
+    let p = Path::new(r);
+    !r.is_empty() && p.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
 }
 
 fn import_zip(bytes: &[u8], images_dir: &Path) -> Result<Vec<Product>, ImportError> {
@@ -272,11 +281,12 @@ fn import_zip(bytes: &[u8], images_dir: &Path) -> Result<Vec<Product>, ImportErr
         .ok_or(ImportError::NoList)?;
     let prefix = &list_name[..list_name.len() - "products.json".len()];
     let mut products: Vec<Product> = serde_json::from_slice(list).map_err(|_| ImportError::NoList)?;
-    let tmp = std::env::temp_dir().join(format!("ratres-import-{}", std::process::id()));
+    // dosarul de lucru stă lângă poze (în dosarul aplicației), nu în /tmp, unde alți utilizatori pot pune ceva înainte
+    let tmp = images_dir.parent().unwrap_or(images_dir).join(".import-tmp");
     let _ = fs::remove_dir_all(&tmp);
     for p in &mut products {
         p.id = 0;
-        let Some(rel) = p.cale_imagine.take().filter(|r| r.starts_with("images/") && !r.contains("..")) else { continue };
+        let Some(rel) = p.cale_imagine.take().filter(|r| r.starts_with("images/") && is_safe_relative(r)) else { continue };
         let Some((_, data)) = files.iter().find(|(n, _)| *n == format!("{prefix}{rel}")) else { continue };
         let name = Path::new(&rel).file_name().map(PathBuf::from).unwrap_or_default();
         let staged = tmp.join(&name);
@@ -440,6 +450,30 @@ mod tests {
     }
 
     #[test]
+    fn a_list_cannot_point_its_pictures_outside_its_folder() {
+        let a = temp_dir("cai_afara");
+        fs::create_dir_all(a.join("lista")).unwrap();
+        fs::write(a.join("secret.jpg"), b"nu se copiaza").unwrap();
+        let abs = a.join("secret.jpg");
+        let list = format!(r#"[{{"produs":"A","cale_imagine":"../secret.jpg"}},{{"produs":"B","cale_imagine":"{}"}}]"#, abs.display());
+        fs::write(a.join("lista/products.json"), list).unwrap();
+        let got = import(&a.join("lista/products.json"), &a.join("dest/images")).unwrap();
+        assert_eq!(got.len(), 2);
+        assert!(got.iter().all(|p| p.cale_imagine.is_none()));
+        assert!(!a.join("dest/images/secret.jpg").exists());
+    }
+
+    #[test]
+    fn safe_relative_paths() {
+        assert!(is_safe_relative("images/a.jpg"));
+        assert!(is_safe_relative("./images/a.jpg"));
+        assert!(!is_safe_relative(""));
+        assert!(!is_safe_relative("../a.jpg"));
+        assert!(!is_safe_relative("images/../../a.jpg"));
+        assert!(!is_safe_relative("/etc/hostname"));
+    }
+
+    #[test]
     fn imports_an_old_products_json_with_its_pictures() {
         let a = temp_dir("vechi");
         fs::create_dir_all(a.join("images")).unwrap();
@@ -466,9 +500,9 @@ mod tests {
     fn the_examples_in_the_docs_import_as_described() {
         let a = temp_dir("documentatie");
         let examples: [(&str, &str, usize); 6] = [
-            ("t.csv", r#"Nume;Locație
+            ("t.csv", r"Nume;Locație
 SSD Samsung 870 EVO 1 TB;Cutia 1
-Cablu HDMI 2 m;Cutia 3"#, 2),
+Cablu HDMI 2 m;Cutia 3", 2),
             ("t.csv", r#""Nume","Categorie","Subcategorie","Locație","Cantitate","Stare","Etichete","Note"
 "SSD Samsung 870 EVO 1 TB","Componente","SSD-uri","Cutia 1",2,"Nou","sata, 2.5",""
 "Cablu HDMI 2 m","Cabluri","HDMI","Cutia 3",4,"Folosit","","Unul are mufa slăbită.""#, 2),

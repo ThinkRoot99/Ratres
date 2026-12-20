@@ -47,7 +47,7 @@ fn look_alike(a: &str, b: &str) -> bool {
 }
 
 /// O unire propusă: lucrurile din `from` trec în `into`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Merge {
     pub from: String,
     pub from_count: usize,
@@ -88,7 +88,7 @@ pub fn similar_locations(products: &[Product]) -> Vec<Merge> {
 // ---------- categoriile care sunt de fapt locații
 
 /// Un lucru care are la categorie numele unei locații (de exemplu „Cutia 02”).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Misplaced {
     pub id: u64,
     pub name: String,
@@ -161,7 +161,7 @@ fn known_terms() -> Vec<(&'static str, &'static str, &'static str)> {
 }
 
 /// O categorie propusă pentru un lucru fără categorie.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Suggestion {
     pub id: u64,
     pub name: String,

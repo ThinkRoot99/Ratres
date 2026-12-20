@@ -91,7 +91,7 @@ fn state_name(key: &str) -> &'static str {
     if key.is_empty() {
         return "";
     }
-    STARI.iter().find(|s| s.0 == key).map(|s| if ro() { s.1 } else { s.2 }).unwrap_or("")
+    STARI.iter().find(|s| s.0 == key).map_or("", |s| if ro() { s.1 } else { s.2 })
 }
 
 /// Deschide fereastra de tipărire pentru lucrurile date. `title` spune ce se tipărește („Toate”, „Cutia 2”…).
@@ -112,7 +112,7 @@ pub fn print(window: &impl IsA<gtk::Window>, title: String, products: Vec<Produc
     });
 
     let date = gtk::glib::DateTime::now_local().ok().and_then(|d| d.format("%d.%m.%Y").ok()).map(|s| s.to_string()).unwrap_or_default();
-    let p = pages.clone();
+    let p = pages;
     op.connect_draw_page(move |op, ctx, n| {
         let cr = ctx.cairo_context();
         let w = ctx.width() - 2.0 * MARGIN;

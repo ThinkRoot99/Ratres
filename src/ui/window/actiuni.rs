@@ -3,7 +3,6 @@
 use super::*;
 
 pub(super) fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::Frame) {
-    let w = &ui.window;
     // o comandă a ferestrei (win.<nume>), legată slab de stare
     fn add(ui: &Rc<Ui>, name: &str, f: impl Fn(&Rc<Ui>) + 'static) {
         let a = gio::SimpleAction::new(name, None);
@@ -22,25 +21,26 @@ pub(super) fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::F
         });
         ui.window.add_action(&a);
     }
+    let w = &ui.window;
     let action = |name: &str, f: fn(&Rc<Ui>)| add(ui, name, f);
-    action("new", |ui| ui.new_item());
-    action("delete", |ui| ui.delete_selected());
-    action("duplicate", |ui| ui.duplicate_selected());
-    action("undo", |ui| ui.undo());
+    action("new", Ui::new_item);
+    action("delete", Ui::delete_selected);
+    action("duplicate", Ui::duplicate_selected);
+    action("undo", Ui::undo);
     action("search", |ui| {
         ui.search.grab_focus();
     });
     action("shortcuts", |ui| ui.show_shortcuts());
     action("about", |ui| ui.show_about());
-    action("print", |ui| ui.print());
-    action("import", |ui| ui.import());
+    action("print", Ui::print);
+    action("import", Ui::import);
     action("export", |ui| ui.export(Export::Archive));
     action("export-csv", |ui| ui.export(Export::Csv));
     action("export-json", |ui| ui.export(Export::Json));
-    action("undo-import", |ui| ui.undo_import());
-    action("print-labels", |ui| ui.print_labels());
-    action("print-this-label", |ui| ui.print_this_label());
-    action("tidy", |ui| ui.show_tidy());
+    action("undo-import", Ui::undo_import);
+    action("print-labels", Ui::print_labels);
+    action("print-this-label", Ui::print_this_label);
+    action("tidy", Ui::show_tidy);
     action("edit-location", |ui| match ui.filter.borrow().clone() {
         Filter::Category(_) | Filter::Sub(..) if ui.search.text().trim().is_empty() => ui.edit_category(),
         _ => ui.edit_location(),
@@ -253,13 +253,9 @@ pub(super) fn wire(ui: &Rc<Ui>, choose_picture: &gtk::Button, pic_frame: &gtk::F
     let weak = Rc::downgrade(ui);
     drop.connect_drop(move |_, value, _, _| {
         let (Some(ui), Ok(file)) = (weak.upgrade(), value.get::<gio::File>()) else { return false };
-        match file.path() {
-            Some(p) => {
-                ui.set_picture(Some(p));
-                true
-            }
-            None => false,
-        }
+        let Some(p) = file.path() else { return false };
+        ui.set_picture(Some(p));
+        true
     });
     pic_frame.add_controller(drop);
 

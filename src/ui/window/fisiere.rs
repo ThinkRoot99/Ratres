@@ -189,7 +189,7 @@ impl Ui {
     pub(super) fn drop_pictures(&self, pictures: &[String]) {
         let products = self.manager.borrow().products().to_vec();
         for pic in pictures {
-            delete_orphaned_image(&products, &Some(pic.clone()), &None, &self.base);
+            delete_orphaned_image(&products, Some(pic.as_str()), None, &self.base);
         }
     }
 

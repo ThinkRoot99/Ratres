@@ -17,7 +17,7 @@ pub struct Descriptions {
 impl Descriptions {
     pub fn load(path: PathBuf) -> Self {
         let map = fs::read(&path).ok().map(|b| parse(&b)).unwrap_or_default();
-        Descriptions { path, map }
+        Self { path, map }
     }
 
     fn save(&self) {

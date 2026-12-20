@@ -44,17 +44,14 @@ impl Ui {
             let target = existing.iter().find(|e| fold(e) == fold(&new) && fold(e) != fold(&old)).cloned().unwrap_or(new);
             let merged = existing.contains(&target);
             ui.remember_before();
-            let moved = match &sub {
-                None => {
-                    let k = ui.manager.borrow_mut().rename_category(&old, &target);
-                    *ui.filter.borrow_mut() = Filter::Category(target.clone());
-                    k
-                }
-                Some(_) => {
-                    let k = ui.manager.borrow_mut().rename_subcategory(&category, &old, &target);
-                    *ui.filter.borrow_mut() = Filter::Sub(category.clone(), target.clone());
-                    k
-                }
+            let moved = if sub.is_none() {
+                let k = ui.manager.borrow_mut().rename_category(&old, &target);
+                *ui.filter.borrow_mut() = Filter::Category(target.clone());
+                k
+            } else {
+                let k = ui.manager.borrow_mut().rename_subcategory(&category, &old, &target);
+                *ui.filter.borrow_mut() = Filter::Sub(category.clone(), target.clone());
+                k
             };
             ui.after_big_change();
             ui.toast_with_undo(&match (merged, ro()) {
@@ -100,7 +97,7 @@ impl Ui {
         dialog.set_default_response(Some("save"));
         dialog.set_close_response("cancel");
         let weak = Rc::downgrade(self);
-        let (n, d) = (name.clone(), description.clone());
+        let (n, d) = (name.clone(), description);
         dialog.connect_response(Some("save"), move |_, _| {
             let Some(ui) = weak.upgrade() else { return };
             let new = n.text().trim().to_string();

@@ -105,7 +105,7 @@ fn matches_phrase(all: &[Tok], phrase: &[Tok]) -> bool {
 
 /// O schimbare pentru mai multe lucruri deodată: câmpurile care sunt `Some` se pun la toate (și gol, ca să golească),
 /// etichetele din `add_tags` se adaugă la cele pe care le au deja.
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct BulkChange {
     pub categorie: Option<String>,
     pub subcategorie: Option<String>,
@@ -116,7 +116,7 @@ pub struct BulkChange {
 
 impl BulkChange {
     pub fn is_empty(&self) -> bool {
-        *self == BulkChange::default()
+        *self == Self::default()
     }
 
     /// Pune schimbarea pe un lucru. Întoarce true dacă lucrul s-a schimbat.
@@ -132,7 +132,7 @@ impl BulkChange {
             p.cutie = l.trim().to_string();
         }
         if let Some(st) = &self.stare {
-            p.stare = st.clone();
+            p.stare.clone_from(st);
         }
         for tag in self.add_tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
             if !p.tag_uri.iter().any(|x| fold(x) == fold(tag)) {
@@ -145,7 +145,7 @@ impl BulkChange {
 
 impl ProductManager {
     pub fn new(data_file: PathBuf) -> Self {
-        let mut manager = ProductManager {
+        let mut manager = Self {
             products: Vec::new(),
             data_file,
         };
@@ -390,7 +390,7 @@ impl ProductManager {
         // deci pornesc toate cu valoarea implicită 0).
         let mut next_id = products.iter().map(|p| p.id).max().unwrap_or(0) + 1;
         let mut changed = false;
-        for p in products.iter_mut() {
+        for p in &mut products {
             if p.id == 0 {
                 p.id = next_id;
                 next_id += 1;
@@ -416,10 +416,7 @@ impl ProductManager {
         if let Some(parent) = self.data_file.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let json = match serde_json::to_string_pretty(&self.products) {
-            Ok(j) => j,
-            Err(_) => return,
-        };
+        let Ok(json) = serde_json::to_string_pretty(&self.products) else { return };
 
         // Păstrează ultima versiune bună cunoscută înainte de suprascriere,
         // ca să existe din ce recupera dacă noua scriere ar fi întreruptă
@@ -433,7 +430,12 @@ impl ProductManager {
         // fișiere, deci products.json e mereu fie varianta veche completă,
         // fie cea nouă completă -- niciodată pe jumătate scris.
         let tmp_path = Self::tmp_path(&self.data_file);
-        if fs::write(&tmp_path, &json).is_ok() {
+        let written = fs::File::create(&tmp_path).and_then(|mut f| {
+            io::Write::write_all(&mut f, json.as_bytes())?;
+            // pe disc înainte de redenumire: după o pană de curent nu rămâne un fișier gol în locul listei
+            f.sync_all()
+        });
+        if written.is_ok() {
             let _ = fs::rename(&tmp_path, &self.data_file);
         }
     }
@@ -457,14 +459,17 @@ impl ProductManager {
 pub fn copy_image_to_app_folder(source_file: &Path, images_dir: &Path) -> io::Result<String> {
     fs::create_dir_all(images_dir)?;
 
+    let name = source_file
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "calea pozei nu are nume de fișier"))?
+        .to_string_lossy()
+        .to_string();
     if let Some(parent) = source_file.parent()
         && parent.canonicalize().ok() == images_dir.canonicalize().ok()
     {
-        let name = source_file.file_name().unwrap().to_string_lossy().to_string();
         return Ok(format!("images/{name}"));
     }
 
-    let name = source_file.file_name().unwrap().to_string_lossy().to_string();
     let (base_name, extension) = match name.rfind('.') {
         Some(dot) if dot > 0 => (name[..dot].to_string(), name[dot..].to_string()),
         _ => (name.clone(), String::new()),
@@ -473,12 +478,12 @@ pub fn copy_image_to_app_folder(source_file: &Path, images_dir: &Path) -> io::Re
     let mut dest_file = images_dir.join(&name);
     let mut counter = 1;
     while dest_file.exists() {
-        dest_file = images_dir.join(format!("{}_{}{}", base_name, counter, extension));
+        dest_file = images_dir.join(format!("{base_name}_{counter}{extension}"));
         counter += 1;
     }
 
     fs::copy(source_file, &dest_file)?;
-    Ok(format!("images/{}", dest_file.file_name().unwrap().to_string_lossy()))
+    Ok(format!("images/{}", dest_file.file_name().unwrap_or_default().to_string_lossy()))
 }
 
 /// Șterge fișierul vechi din images/ atunci când imaginea unui produs a fost
@@ -486,8 +491,8 @@ pub fn copy_image_to_app_folder(source_file: &Path, images_dir: &Path) -> io::Re
 /// Port 1:1 al ProductApp.deleteOrphanedImage din versiunea Java.
 pub fn delete_orphaned_image(
     products: &[Product],
-    old_image_path: &Option<String>,
-    new_image_path: &Option<String>,
+    old_image_path: Option<&str>,
+    new_image_path: Option<&str>,
     base_dir: &Path,
 ) {
     let old_path = match old_image_path {
@@ -502,7 +507,7 @@ pub fn delete_orphaned_image(
     }
     let still_used = products
         .iter()
-        .any(|p| p.cale_imagine.as_deref() == Some(old_path.as_str()));
+        .any(|p| p.cale_imagine.as_deref() == Some(old_path));
     if !still_used {
         let _ = fs::remove_file(base_dir.join(old_path));
     }
@@ -621,8 +626,8 @@ mod tests {
 
         delete_orphaned_image(
             &products,
-            &Some("images/old.jpg".to_string()),
-            &Some("images/new.jpg".to_string()),
+            Some("images/old.jpg"),
+            Some("images/new.jpg"),
             &root,
         );
 
@@ -648,8 +653,8 @@ mod tests {
 
         delete_orphaned_image(
             &products,
-            &Some("images/shared.jpg".to_string()),
-            &None,
+            Some("images/shared.jpg"),
+            None,
             &root,
         );
 
@@ -707,7 +712,7 @@ mod tests {
     fn save_leaves_no_leftover_tmp_file_and_creates_backup() {
         let root = temp_dir("atomic_save");
         let data_file = root.join("products.json");
-        let mut manager = ProductManager::new(data_file.clone());
+        let mut manager = ProductManager::new(data_file);
 
         manager.add(Product {
             id: 0,
@@ -781,7 +786,7 @@ mod tests {
         let root = temp_dir("compat");
         let data_file = root.join("products.json");
         fs::write(&data_file, r#"[{"id": 7, "cutie": "Cutia 02", "produs": "HDD 1TB", "tag_uri": ["hdd"], "cale_imagine": null}]"#).unwrap();
-        let manager = ProductManager::new(data_file.clone());
+        let manager = ProductManager::new(data_file);
         let p = &manager.products()[0];
         assert_eq!((p.id, p.cantitate, p.categorie.as_str(), p.stare.as_str()), (7, 1, "", ""));
         fs::remove_dir_all(&root).unwrap();
@@ -836,7 +841,7 @@ mod tests {
         assert_eq!(manager.search("").len(), 7);
         add(&mut manager, "Mouse");
         let last = manager.products().last().unwrap().clone();
-        manager.update(last.id, Product { cutie: "Cutia 01".into(), ..last.clone() });
+        manager.update(last.id, Product { cutie: "Cutia 01".into(), ..last });
         assert_eq!(names(manager.search("mouse cutia 1")), ["Mouse"]);
         assert_eq!(names(manager.search("2.50")), ["HDD 2.5\" SATA - Seagate 1TB"]);
         fs::remove_dir_all(&root).unwrap();
