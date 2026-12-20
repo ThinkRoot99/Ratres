@@ -208,4 +208,18 @@ impl Ui {
     pub(super) fn toast(&self, text: &str) {
         self.toasts.add_toast(adw::Toast::new(text));
     }
+
+    /// Dacă o salvare n-a reușit, o spune (altfel schimbările s-ar pierde fără să știi).
+    pub(super) fn report_save_error(&self) {
+        let error = self.manager.borrow().take_save_error().or_else(|| self.descriptions.borrow().take_save_error());
+        let Some(e) = error else { return };
+        let text = match e.kind() {
+            std::io::ErrorKind::StorageFull => t("Nu am putut salva lista: discul e plin.", "Could not save the list: the disk is full.").to_string(),
+            std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem => {
+                t("Nu am putut salva lista: nu am voie să scriu în dosarul ei.", "Could not save the list: no permission to write to its folder.").to_string()
+            }
+            _ => format!("{} ({e})", t("Nu am putut salva lista", "Could not save the list")),
+        };
+        self.toasts.add_toast(adw::Toast::builder().title(text).timeout(0).build());
+    }
 }

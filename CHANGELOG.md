@@ -6,7 +6,10 @@ Ratres is stable: new versions come as new features are ready, and there is no s
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-20
+
 ### Fixed
+- **A save that fails is now shown.** If the list or the location descriptions cannot be saved (a full disk, a folder without write permission), a message at the bottom of the window says so, instead of the changes being lost without a word.
 - **Importing a list (`products.json`) only takes pictures from its own folder.** A picture path in the list that pointed elsewhere on the disk (`../…` or a full path) could make Ratres copy that file into its pictures folder; such paths are now skipped.
 - **A ZIP export that would be too big now stops with a message** instead of writing a broken archive (over 4 GB or over 65,535 files).
 - **Importing an archive no longer goes through a shared temporary folder**: the pictures are unpacked next to Ratres's own pictures folder.

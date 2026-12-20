@@ -12,21 +12,40 @@ pub const FILE: &str = "locations.json";
 pub struct Descriptions {
     path: PathBuf,
     map: BTreeMap<String, String>,
+    /// Ultima salvare care n-a reușit, până o arată fereastra.
+    save_error: std::cell::Cell<Option<std::io::Error>>,
 }
 
 impl Descriptions {
     pub fn load(path: PathBuf) -> Self {
         let map = fs::read(&path).ok().map(|b| parse(&b)).unwrap_or_default();
-        Self { path, map }
+        Self { path, map, save_error: std::cell::Cell::new(None) }
     }
 
     fn save(&self) {
         let tmp = self.path.with_extension("json.tmp");
-        if self.map.is_empty() {
-            let _ = fs::remove_file(&self.path);
-        } else if fs::write(&tmp, to_json(&self.map)).is_ok() {
-            let _ = fs::rename(&tmp, &self.path);
+        let saved = if self.map.is_empty() {
+            match fs::remove_file(&self.path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        } else {
+            fs::File::create(&tmp)
+                .and_then(|mut f| {
+                    std::io::Write::write_all(&mut f, &to_json(&self.map))?;
+                    f.sync_all()
+                })
+                .and_then(|()| fs::rename(&tmp, &self.path))
+        };
+        if let Err(e) = saved {
+            let _ = fs::remove_file(&tmp);
+            self.save_error.set(Some(e));
         }
+    }
+
+    /// Eroarea ultimei salvări nereușite, o singură dată (apoi se uită).
+    pub fn take_save_error(&self) -> Option<std::io::Error> {
+        self.save_error.take()
     }
 
     fn key(&self, location: &str) -> Option<String> {

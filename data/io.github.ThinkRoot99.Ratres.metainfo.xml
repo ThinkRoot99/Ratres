@@ -75,6 +75,11 @@
   </keywords>
 
   <releases>
+    <release version="0.5.1" date="2026-12-20">
+      <description>
+        <p>Fixes: a save that fails is now shown with a message, importing a list only takes pictures from its own folder, a ZIP export that would be too big stops with a message, and the list is fully written to the disk before the old file is replaced.</p>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-11">
       <description>
         <p>A copy of an item with Ctrl+D, the new Make a copy button or the menu: all the fields and the picture, with the name ready to change. With several items selected, each gets a copy and the copies stay selected; Undo removes them.</p>

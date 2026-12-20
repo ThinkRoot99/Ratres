@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 pub struct ProductManager {
     products: Vec<Product>,
     data_file: PathBuf,
+    /// Ultima salvare care n-a reușit (disc plin, fără drept de scriere), până o arată fereastra.
+    save_error: std::cell::Cell<Option<io::Error>>,
 }
 
 /// O bucată din textul în care se caută: un cuvânt sau un număr (cu zecimale: „2.5” și „2,5” sunt același număr).
@@ -148,6 +150,7 @@ impl ProductManager {
         let mut manager = Self {
             products: Vec::new(),
             data_file,
+            save_error: std::cell::Cell::new(None),
         };
         manager.load();
         manager
@@ -413,10 +416,21 @@ impl ProductManager {
     }
 
     fn save(&self) {
-        if let Some(parent) = self.data_file.parent() {
-            let _ = fs::create_dir_all(parent);
+        if let Err(e) = self.try_save() {
+            self.save_error.set(Some(e));
         }
-        let Ok(json) = serde_json::to_string_pretty(&self.products) else { return };
+    }
+
+    /// Eroarea ultimei salvări nereușite, o singură dată (apoi se uită).
+    pub fn take_save_error(&self) -> Option<io::Error> {
+        self.save_error.take()
+    }
+
+    fn try_save(&self) -> io::Result<()> {
+        if let Some(parent) = self.data_file.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let json = serde_json::to_string_pretty(&self.products).map_err(io::Error::other)?;
 
         // Păstrează ultima versiune bună cunoscută înainte de suprascriere,
         // ca să existe din ce recupera dacă noua scriere ar fi întreruptă
@@ -435,9 +449,11 @@ impl ProductManager {
             // pe disc înainte de redenumire: după o pană de curent nu rămâne un fișier gol în locul listei
             f.sync_all()
         });
-        if written.is_ok() {
-            let _ = fs::rename(&tmp_path, &self.data_file);
+        if let Err(e) = written {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(e);
         }
+        fs::rename(&tmp_path, &self.data_file)
     }
 
     fn backup_path(data_file: &Path) -> PathBuf {
@@ -706,6 +722,19 @@ mod tests {
         assert_eq!(reloaded.products().len(), 0);
 
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_failed_save_is_reported_once() {
+        let dir = temp_dir("salvare_esuata");
+        fs::create_dir_all(&dir).unwrap();
+        // un fișier în locul dosarului: lista nu are unde să fie scrisă
+        fs::write(dir.join("nu-e-dosar"), b"x").unwrap();
+        let mut m = ProductManager::new(dir.join("nu-e-dosar/products.json"));
+        assert!(m.take_save_error().is_none());
+        m.add(Product::new_in("Componente", "SSD-uri"));
+        assert!(m.take_save_error().is_some());
+        assert!(m.take_save_error().is_none());
     }
 
     #[test]

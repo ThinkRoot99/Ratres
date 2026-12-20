@@ -27,6 +27,7 @@ impl Ui {
     }
 
     pub(super) fn refresh_list(&self) {
+        self.report_save_error();
         self.busy.set(true);
         while let Some(c) = self.list.first_child() {
             self.list.remove(&c);
